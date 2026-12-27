@@ -75,6 +75,17 @@ function members(set) {
 	return r;
 }
 
+// bytes per IP address counted by the firewall
+function counted(set) {
+	let r = {}, s = sh('nft list set inet wifigate ' + set), at = index(s, 'elements');
+	if (at < 0) return r;
+	for (let e in split(substr(s, at), ',')) {
+		let ip = match(e, /([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/), b = match(e, /bytes ([0-9]+)/);
+		if (ip && b) r[ip[1]] = int(b[1]);
+	}
+	return r;
+}
+
 function nftset(op, set, mac) {
 	if (!ismac(mac)) return false;
 	return system(sprintf('nft %s element inet wifigate %s "{ %s }" 2>/dev/null', op, set, mac)) == 0;
@@ -86,7 +97,7 @@ function cut(mac) {
 	nftset('delete', 'seen', mac);
 }
 
-function ruleset(dev, port, vip) {
+function ruleset(dev, port, vip, count) {
 	let always = keys(db.always), now = time(), guests = [];
 	for (let m, v in db.guests) {
 		// the clock can be wrong just after a power cut, so never give more than a full visit
@@ -99,6 +110,8 @@ function ruleset(dev, port, vip) {
 		' set guests { type ether_addr; flags timeout; ' + (length(guests) ? 'elements = { ' + join(', ', guests) + ' }; ' : '') + '}\n' +
 		' set seen { type ether_addr; flags dynamic,timeout; size 4096; timeout ' + IDLE_MIN + 'm; }\n' +
 		' set knock { type ether_addr; flags dynamic,timeout; size 4096; timeout 20s; }\n' +
+		' set down { type ipv4_addr; flags dynamic,timeout; size 1024; timeout 1d; }\n' +
+		' set up { type ipv4_addr; flags dynamic,timeout; size 1024; timeout 1d; }\n' +
 		' chain gate_portal {\n  type nat hook prerouting priority dstnat - 10; policy accept;\n' +
 		'  iifname != "' + dev + '" return\n' +
 		'  ip daddr ' + vip + ' tcp dport 80 redirect to :' + port + '\n' +
@@ -106,6 +119,9 @@ function ruleset(dev, port, vip) {
 		'  fib daddr type local return\n' +
 		'  tcp dport 80 update @knock { ether saddr } redirect to :' + port + '\n }\n' +
 		' chain gate_forward {\n  type filter hook forward priority filter - 10; policy accept;\n' +
+		// byte counters per device, for the live usage list
+		(!count ? '' : '  iifname != "' + dev + '" oifname "' + dev + '" update @down { ip daddr counter }\n' +
+		'  iifname "' + dev + '" oifname != "' + dev + '" update @up { ip saddr counter }\n') +
 		'  iifname != "' + dev + '" accept\n' +
 		'  ether saddr @always accept\n' +
 		'  ether saddr @guests accept\n' +
@@ -296,6 +312,6 @@ function checkpw(user, pw) {
 	return !!(a?.hash && hash(a.salt, pw) == a.hash);
 }
 
-export { CONF, RUN, DAY, init, save, done, readjson, writejson, sh, ismac, members, nftset, cut, ruleset, startguest, endguest,
+export { CONF, RUN, DAY, init, save, done, readjson, writejson, sh, ismac, members, counted, nftset, cut, ruleset, startguest, endguest,
 	lastseen, dhcp, addresses, mac_of, clean, normcode, random_bytes, hex, newcode, find_code, bound, drop, admit,
 	enforce, bind, devlist, setpw, checkpw };

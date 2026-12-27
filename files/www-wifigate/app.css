@@ -21,3 +21,4 @@ code{direction:ltr;unicode-bidi:isolate;font:600 17px ui-monospace,Menlo,Consola
 .addr{direction:ltr;display:flex;flex-wrap:wrap;gap:0 14px;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;color:var(--mute);user-select:text}[dir=rtl] .addr{justify-content:flex-end}
 input[type=checkbox]{width:24px;min-height:24px;height:24px;margin:0;accent-color:var(--main)}.check{display:flex;align-items:center;gap:10px;min-height:44px}
 .ask{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}.ask .card{width:100%;max-width:420px;margin:0;overflow-wrap:anywhere}.ask .acts button{flex:1;margin-top:8px;width:auto}
+.num{direction:ltr;unicode-bidi:isolate;font-weight:600;white-space:nowrap}.bar{height:6px;border-radius:3px;background:var(--main);margin-top:6px;min-width:2px}

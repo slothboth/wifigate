@@ -224,6 +224,18 @@ function finish(extra) { g.save(); let r = overview(); for (let k, v in extra ||
 switch (a) {
 case 'list':
 	reply(overview());
+case 'usage': {
+	let down = g.counted('down'), up = g.counted('up'), ips = g.addresses(), l = g.dhcp(), r = [], c = clock(true);
+	for (let m, ip in ips) {
+		let d = db.devices[m], code = d ? db.codes[d.code] : null;
+		if (!owner && !(code && code.by == user)) continue;
+		if (!down[ip] && !up[ip]) continue;
+		push(r, { mac: m, ip: ip, name: db.always[m] || d?.name || l[m]?.host || '',
+			who: code ? code.name : null, kind: code ? 'code' : db.always[m] ? 'always' : db.guests[m]?.end > now ? 'guest' : 'none',
+			down: down[ip] || 0, up: up[ip] || 0 });
+	}
+	reply({ at: c[0] + c[1] / 1000000000.0, usage: r });
+}
 case 'requests':
 	reply({ requests: asking() });
 case 'approve': {   // name a waiting person, or add the device to someone who has a code

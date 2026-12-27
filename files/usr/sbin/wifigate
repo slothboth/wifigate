@@ -8,8 +8,12 @@ let cmd = ARGV[0];
 function start(dev) {
 	if (!match(dev || '', /^[A-Za-z0-9_.-]+$/)) die('bad network device');
 	g.init();
-	fs.writefile(g.RUN + '/rules.nft', g.ruleset(dev, PORT, VIP));
-	let rc = system('nft -f ' + g.RUN + '/rules.nft');
+	let rc = 1;
+	for (let count in [true, false]) {
+		fs.writefile(g.RUN + '/rules.nft', g.ruleset(dev, PORT, VIP, count));
+		rc = system('nft -f ' + g.RUN + '/rules.nft');
+		if (rc == 0) break;
+	}
 	g.done();
 	return rc;
 }

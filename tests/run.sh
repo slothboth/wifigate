@@ -14,7 +14,7 @@ cp "$F/usr/sbin/wifigate" /usr/sbin/wifigate
 echo '{}' > /etc/wifigate/data.json
 for f in fails sessions last requests; do echo '{}' > /tmp/wifigate/$f.json; done
 printf '1 02:00:00:00:00:01 192.168.11.101 iPhone *\n1 02:00:00:00:00:02 192.168.11.102 Laptop *\n1 02:00:00:00:00:04 192.168.11.104 * *\n' > /tmp/dhcp.leases
-echo INTERNET > "$W/index.html"; echo INTERNET > "$W/generate_204"
+echo INTERNET > "$W/index.html"; echo INTERNET > "$W/generate_204"; head -c 5000000 /dev/zero > "$W/big"
 for p in 80 443; do ip netns exec I python3 -m http.server $p -d "$W" >/dev/null 2>&1 & done
 echo 'ownerpass1' | wifigate owner admin
 ip netns exec R wifigate start br-lan

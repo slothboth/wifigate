@@ -12,6 +12,7 @@ It is made for a home, a building or a small community. It has no dependencies b
 - **Guests** get internet for a limited time without a code.
 - **A page for each person** at `http://my.wifi` to see, rename and sign out their own devices, or change their code.
 - **Sub-admins** with their own logins and a maximum number of devices per code.
+- **Live usage**: the speed and data of each device, busiest first. It shows amounts only, never websites.
 - **Always allowed** devices, for TVs, printers and servers.
 
 ## Requirements

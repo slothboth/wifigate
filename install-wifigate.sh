@@ -54,8 +54,12 @@ let cmd = ARGV[0];
 function start(dev) {
 	if (!match(dev || '', /^[A-Za-z0-9_.-]+$/)) die('bad network device');
 	g.init();
-	fs.writefile(g.RUN + '/rules.nft', g.ruleset(dev, PORT, VIP));
-	let rc = system('nft -f ' + g.RUN + '/rules.nft');
+	let rc = 1;
+	for (let count in [true, false]) {
+		fs.writefile(g.RUN + '/rules.nft', g.ruleset(dev, PORT, VIP, count));
+		rc = system('nft -f ' + g.RUN + '/rules.nft');
+		if (rc == 0) break;
+	}
 	g.done();
 	return rc;
 }
@@ -222,6 +226,17 @@ function members(set) {
 	return r;
 }
 
+// bytes per IP address counted by the firewall
+function counted(set) {
+	let r = {}, s = sh('nft list set inet wifigate ' + set), at = index(s, 'elements');
+	if (at < 0) return r;
+	for (let e in split(substr(s, at), ',')) {
+		let ip = match(e, /([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/), b = match(e, /bytes ([0-9]+)/);
+		if (ip && b) r[ip[1]] = int(b[1]);
+	}
+	return r;
+}
+
 function nftset(op, set, mac) {
 	if (!ismac(mac)) return false;
 	return system(sprintf('nft %s element inet wifigate %s "{ %s }" 2>/dev/null', op, set, mac)) == 0;
@@ -233,7 +248,7 @@ function cut(mac) {
 	nftset('delete', 'seen', mac);
 }
 
-function ruleset(dev, port, vip) {
+function ruleset(dev, port, vip, count) {
 	let always = keys(db.always), now = time(), guests = [];
 	for (let m, v in db.guests) {
 		// the clock can be wrong just after a power cut, so never give more than a full visit
@@ -246,6 +261,8 @@ function ruleset(dev, port, vip) {
 		' set guests { type ether_addr; flags timeout; ' + (length(guests) ? 'elements = { ' + join(', ', guests) + ' }; ' : '') + '}\n' +
 		' set seen { type ether_addr; flags dynamic,timeout; size 4096; timeout ' + IDLE_MIN + 'm; }\n' +
 		' set knock { type ether_addr; flags dynamic,timeout; size 4096; timeout 20s; }\n' +
+		' set down { type ipv4_addr; flags dynamic,timeout; size 1024; timeout 1d; }\n' +
+		' set up { type ipv4_addr; flags dynamic,timeout; size 1024; timeout 1d; }\n' +
 		' chain gate_portal {\n  type nat hook prerouting priority dstnat - 10; policy accept;\n' +
 		'  iifname != "' + dev + '" return\n' +
 		'  ip daddr ' + vip + ' tcp dport 80 redirect to :' + port + '\n' +
@@ -253,6 +270,9 @@ function ruleset(dev, port, vip) {
 		'  fib daddr type local return\n' +
 		'  tcp dport 80 update @knock { ether saddr } redirect to :' + port + '\n }\n' +
 		' chain gate_forward {\n  type filter hook forward priority filter - 10; policy accept;\n' +
+		// byte counters per device, for the live usage list
+		(!count ? '' : '  iifname != "' + dev + '" oifname "' + dev + '" update @down { ip daddr counter }\n' +
+		'  iifname "' + dev + '" oifname != "' + dev + '" update @up { ip saddr counter }\n') +
 		'  iifname != "' + dev + '" accept\n' +
 		'  ether saddr @always accept\n' +
 		'  ether saddr @guests accept\n' +
@@ -443,7 +463,7 @@ function checkpw(user, pw) {
 	return !!(a?.hash && hash(a.salt, pw) == a.hash);
 }
 
-export { CONF, RUN, DAY, init, save, done, readjson, writejson, sh, ismac, members, nftset, cut, ruleset, startguest, endguest,
+export { CONF, RUN, DAY, init, save, done, readjson, writejson, sh, ismac, members, counted, nftset, cut, ruleset, startguest, endguest,
 	lastseen, dhcp, addresses, mac_of, clean, normcode, random_bytes, hex, newcode, find_code, bound, drop, admit,
 	enforce, bind, devlist, setpw, checkpw };
 WG_EOF
@@ -471,6 +491,7 @@ code{direction:ltr;unicode-bidi:isolate;font:600 17px ui-monospace,Menlo,Consola
 .addr{direction:ltr;display:flex;flex-wrap:wrap;gap:0 14px;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;color:var(--mute);user-select:text}[dir=rtl] .addr{justify-content:flex-end}
 input[type=checkbox]{width:24px;min-height:24px;height:24px;margin:0;accent-color:var(--main)}.check{display:flex;align-items:center;gap:10px;min-height:44px}
 .ask{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}.ask .card{width:100%;max-width:420px;margin:0;overflow-wrap:anywhere}.ask .acts button{flex:1;margin-top:8px;width:auto}
+.num{direction:ltr;unicode-bidi:isolate;font-weight:600;white-space:nowrap}.bar{height:6px;border-radius:3px;background:var(--main);margin-top:6px;min-width:2px}
 WG_EOF
 cat > '/www-wifigate/app.js' <<'WG_EOF'
 var lang='ar';try{lang=localStorage.getItem('wglang')||(/^ar/i.test(navigator.language||'')?'ar':'en')}catch(e){lang=/^ar/i.test(navigator.language||'')?'ar':'en'}
@@ -478,6 +499,8 @@ function $(i){return document.getElementById(i)}
 function t(k,a,b){var s=(T[k]||[k,k])[lang=='ar'?1:0];return s.replace('{a}',a).replace('{b}',b)}
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
 function btn(text,fn,cls){var b=el('button',cls,text);b.type='button';b.onclick=function(){b.disabled=true;Promise.resolve(fn()).then(function(){b.disabled=false},function(){b.disabled=false})};return b}
+function rate(b){var m=b*8/1e6;return'\u2066'+(m>=1?m.toFixed(1)+' Mbit/s':Math.round(m*1000)+' kbit/s')+'\u2069'}
+function size(b){return'\u2066'+(b>=1e9?(b/1e9).toFixed(2)+' GB':b>=1e6?(b/1e6).toFixed(1)+' MB':Math.round(b/1e3)+' KB')+'\u2069'}
 function dur(s){var m=Math.max(1,Math.ceil(s/60));return m<=90?t('dm',m):t('dh',Math.ceil(m/60))}
 function addr(d){var e=el('div','addr');e.appendChild(el('span','','IP '+(d.ip||'-')));e.appendChild(el('span','','MAC '+d.mac));return e}
 /* several fields in one window: resolves to {name:value}, 'no' for the red button, or null */
@@ -519,6 +542,7 @@ var T={
  newis:['Your new code. Write it down:','رمزك الجديد، احفظه:'],
  tip:['Tired of typing your code? On iPhone open Settings > Wi-Fi > (i) > Private Wi-Fi Address and choose Fixed. On Android open this Wi-Fi network\'s settings > Privacy and choose the phone or device MAC.','هل تتعب من كتابة الرمز؟ في الآيفون افتح الإعدادات > Wi-Fi > (i) > عنوان Wi-Fi الخاص واختر «ثابت». في الأندرويد افتح إعدادات هذه الشبكة > الخصوصية واختر عنوان MAC الخاص بالهاتف.'],
  gh:['Just visiting?','زائر فقط؟'],gb:['Continue as guest','الدخول كضيف'],gp:['Internet for {a}. No code needed.','إنترنت لمدة {a} بدون رمز.'],gused:['You already used your guest time. You can be a guest again in {a}.','لقد استخدمت وقت الضيف. يمكنك الدخول كضيف مرة أخرى بعد {a}.'],gfull:['All guest places are in use. Try again later.','كل أماكن الضيوف مستخدمة. حاول لاحقاً.'],gon:['You are online as a guest','أنت متصل كضيف'],gleft:['{a} left. To stay longer, ask for a code at http://my.wifi','بقي {a}. للبقاء مدة أطول اطلب رمزاً من http://my.wifi'],dm:['{a} minutes','{a} دقيقة'],dh:['{a} hours','{a} ساعة'],
+ useh:['Using the internet now','من يستخدم الإنترنت الآن'],usep:['Busiest first. Updates every 5 seconds while open.','الأكثر استخداماً أولاً. يتحدث كل 5 ثوانٍ ما دام مفتوحاً.'],show:['Show','إظهار'],stop:['Hide','إخفاء'],measuring:['Measuring...','جارٍ القياس...'],nouse:['No one is using the internet right now.','لا أحد يستخدم الإنترنت الآن.'],alltot:['All devices: {a} down, {b} up','كل الأجهزة: {a} تنزيل، {b} رفع'],dn:['Download','تنزيل'],upl:['Upload','رفع'],sofar:['Used so far: {a}','المستخدم حتى الآن: {a}'],guestk:['Guest','ضيف'],alwaysk:['Always allowed','مسموح دائماً'],nonek:['No code','بدون رمز'],
  guestsh:['Guests now','الضيوف الآن'],noguests:['No guests.','لا يوجد ضيوف.'],left:['{a} left','بقي {a}'],endg:['End','إنهاء'],makep:['Give a code','إعطاء رمز'],gset:['Guest settings','إعدادات الضيوف'],gallow:['Allow guests','السماح بالضيوف'],gmin:['Minutes per visit (5 to 1440)','الدقائق لكل زيارة (5 إلى 1440)'],gwait:['Hours before the same device can be a guest again (0 to 720)','الساعات قبل أن يعود نفس الجهاز كضيف (0 إلى 720)'],gmax:['Most guests at the same time (1 to 50)','أقصى عدد ضيوف في نفس الوقت (1 إلى 50)'],savep:['Save','حفظ'],saved:['Saved.','تم الحفظ.'],gnum:['Check the numbers in the guest settings.','تحقق من الأرقام في إعدادات الضيوف.'],
  askh:['No code yet?','ليس لديك رمز؟'],askp:['Write your name and ask. Keep this page open until you get an answer.','اكتب اسمك واطلب رمزاً. أبقِ هذه الصفحة مفتوحة حتى يصلك الرد.'],yname:['Your name','اسمك'],askb:['Ask for a code','اطلب رمزاً'],waitingp:['Your request was sent. Keep this page open. It moves on by itself when you are accepted.','تم إرسال طلبك. أبقِ هذه الصفحة مفتوحة، وستنتقل تلقائياً عند قبولك.'],refused:['Your request was not accepted. Speak to the person who runs this Wi-Fi.','لم يُقبل طلبك. راجع المسؤول عن هذه الشبكة.'],
  freshh:['You are accepted, {a}. This is your code:','تم قبولك، {a}. هذا رمزك:'],freshp:['Save it now. Take a screenshot or write it down. You need it for your other devices, or if this one asks again.','احفظه الآن. التقط صورة للشاشة أو اكتبه. ستحتاجه لأجهزتك الأخرى أو إذا طُلب منك مرة أخرى.'],savedb:['I saved it, continue','حفظته، متابعة'],
@@ -546,7 +570,7 @@ var T={
 };
 WG_EOF
 cat > '/www-wifigate/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css?v=e4c34aecd0"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js?v=e4c34aecd0"></script></head><body><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css?v=1ac32c9ed8"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js?v=1ac32c9ed8"></script></head><body><main>
 <header><strong data-t="title"></strong><button class="link" id="lang" type="button"></button></header>
 <div id="gi" class="card made" hidden><strong data-t="gon"></strong><p id="gl"></p><button type="button" class="main" id="gc" data-t="cont"></button></div>
 <form id="f" hidden><h1 data-t="title"></h1><p data-t="enter"></p><label for="c" data-t="code"></label><input id="c" class="code" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="text" maxlength="40"><button class="main" data-t="go"></button></form>
@@ -583,7 +607,7 @@ function boot(){run({action:'me'})}
 </script></body></html>
 WG_EOF
 cat > '/www-wifigate/admin/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css?v=e4c34aecd0"><script src="/app.js?v=e4c34aecd0"></script></head><body><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css?v=1ac32c9ed8"><script src="/app.js?v=1ac32c9ed8"></script></head><body><main>
 <header><strong data-t="atitle"></strong><span><button class="link" id="lang" type="button"></button><button class="link" id="out" type="button" data-t="alogout" hidden></button></span></header>
 <form id="lf" hidden><h1 data-t="atitle"></h1><label for="u" data-t="user"></label><input id="u" autocomplete="username" autocapitalize="none" dir="ltr"><label for="p" data-t="pass"></label><input id="p" type="password" autocomplete="current-password" dir="ltr"><button class="main" data-t="login"></button></form>
 <form id="pf" hidden><h1 data-t="changepass"></h1><p data-t="must" id="mustp"></p><label for="po" data-t="oldpass"></label><input id="po" type="password" autocomplete="current-password" dir="ltr"><label for="pn" data-t="newpass"></label><input id="pn" type="password" autocomplete="new-password" dir="ltr"><button class="main" data-t="savepass"></button></form>
@@ -593,6 +617,7 @@ cat > '/www-wifigate/admin/index.html' <<'WG_EOF'
 <div class="card made" id="made" hidden><div id="mt"></div><div class="big" id="mc" dir="ltr"></div><div id="mb"></div></div>
 <form class="card" id="cf"><strong data-t="make"></strong><label for="n" data-t="pname"></label><input id="n" maxlength="60" autocomplete="off"><label for="l" data-t="limit"></label><input id="l" type="number" min="1" value="2" inputmode="numeric"><label for="k" data-t="own"></label><input id="k" maxlength="32" autocomplete="off" autocapitalize="none" dir="ltr"><button class="main" data-t="create"></button></form>
 <div class="row"><h2 data-t="people"></h2><button type="button" id="rf" data-t="refresh"></button></div><input id="q" type="search"><div id="cs"></div>
+<div class="row"><h2 data-t="useh"></h2><button type="button" id="ub" aria-expanded="false"></button></div><div class="card" id="us" hidden></div>
 <h2 data-t="guestsh"></h2><div class="card" id="gs"></div>
 <div id="ow" hidden><form class="card" id="gf"><strong data-t="gset"></strong><label class="check"><input type="checkbox" id="go"><span data-t="gallow"></span></label><label for="gm" data-t="gmin"></label><input id="gm" type="number" min="5" max="1440" inputmode="numeric"><label for="gw" data-t="gwait"></label><input id="gw" type="number" min="0" max="720" inputmode="numeric"><label for="gx" data-t="gmax"></label><input id="gx" type="number" min="1" max="50" inputmode="numeric"><button class="main" data-t="savep"></button></form><h2 data-t="subs"></h2><div id="as"></div><form class="card" id="af"><strong data-t="addsub"></strong><label for="au" data-t="user"></label><input id="au" autocomplete="off" autocapitalize="none" dir="ltr"><label for="ap" data-t="firstpass"></label><input id="ap" autocomplete="off" autocapitalize="none" dir="ltr"><label for="am" data-t="maxper"></label><input id="am" type="number" min="1" max="50" value="3" inputmode="numeric"><button class="main" data-t="addsub"></button></form>
 <h2 data-t="alwaysh"></h2><p class="mute" data-t="alwayshelp"></p><div class="card" id="al"></div><form class="card" id="mf"><strong data-t="addmac"></strong><label for="mm" data-t="macl"></label><input id="mm" dir="ltr" autocomplete="off" autocapitalize="none" maxlength="17"><label for="mn" data-t="dname"></label><input id="mn" autocomplete="off" maxlength="40"><button class="main" data-t="allow"></button></form><h2 data-t="waiting"></h2><p class="mute" data-t="waithelp"></p><div class="card" id="wt"></div><button type="button" id="uh" hidden></button></div>
@@ -604,7 +629,7 @@ function run(o){return api(o).then(function(r){if(r.error=='signin'){st=null;vie
 function boot(){run({action:'list'})}
 function made(m){$('made').hidden=false;$('mt').textContent=t('madefor',m.name,m.limit);$('mc').textContent=m.code;$('mb').textContent='';$('mb').appendChild(btn(t('copy'),function(){copyfrom($('mc'),$('mb').firstChild)}));$('made').scrollIntoView({block:'center'})}
 function num(q,v){return ask(q,{value:v}).then(function(x){return x==null?null:parseInt(x.replace(/[٠-٩]/g,function(d){return'٠١٢٣٤٥٦٧٨٩'.indexOf(d)}),10)||0})}
-function draw(){if(!st)return;$('l').max=st.max;$('q').placeholder=t('search');$('q').setAttribute('aria-label',t('search'));var f=$('q').value.trim().toLowerCase(),box=$('cs');box.textContent='';
+function draw(){if(!st)return;drawuse();$('l').max=st.max;$('q').placeholder=t('search');$('q').setAttribute('aria-label',t('search'));var f=$('q').value.trim().toLowerCase(),box=$('cs');box.textContent='';
  var list=st.codes.filter(function(c){return!f||c.name.toLowerCase().indexOf(f)>=0||c.code.indexOf(f)>=0}).sort(function(a,b){return b.created-a.created});
  if(!list.length)box.appendChild(el('p','mute',t(st.codes.length?'nomatch':'none')));
  list.forEach(function(c){var k=el('div','card'),r=el('div','row'),g=el('div','grow'),n=c.devices.filter(function(d){return d.online}).length;g.appendChild(el('strong','',c.name));var i=el('div',c.paused?'mute':n?'on':'mute',c.paused?t('pausedtag'):t('using',n,c.limit));g.appendChild(i);if(c.by&&c.by!=st.user)g.appendChild(el('div','mute',t('by',c.by)));r.appendChild(g);r.appendChild(el('code','',c.code));k.appendChild(r);
@@ -626,6 +651,21 @@ $('uh').hidden=!st.hidden;$('uh').textContent=t('unhide',st.hidden);
  rows('al',st.always,function(x){return[btn(t('rename'),function(){return ask(t('newname'),{value:x.name}).then(function(v){if(v!=null)return run({action:'addalways',mac:x.mac,name:v})})}),btn(t('remove'),function(){return run({action:'delalways',mac:x.mac})},'bad')]});
  rows('wt',st.waiting,function(x){return[btn(t('allow'),function(){return ask(t('dname'),{value:x.name,ok:t('allow')}).then(function(v){if(v!=null)return run({action:'addalways',mac:x.mac,name:v})})}),
   btn(t('assign'),function(){var l=st.codes.filter(function(c){return!c.paused}).map(function(c){return[c.id,c.name]});if(!l.length){err('nopeople');return}return ask(t('who'),{list:l}).then(function(v){if(v)return run({action:'assign',mac:x.mac,id:v})})}),btn(t('hide'),function(){return run({action:'hide',mac:x.mac})})]})}
+/* live usage: speed is the difference between two readings */
+var useon=false,prev=null,last=null,ut;
+function useloop(){clearTimeout(ut);if(!useon)return;if(document.hidden||!st){ut=setTimeout(useloop,2000);return}
+ api({action:'usage'}).then(function(r){if(r.usage&&useon){prev=last;last=r;drawuse()}if(useon)ut=setTimeout(useloop,prev?5000:2500)})}
+function drawuse(){$('ub').textContent=t(useon?'stop':'show');$('ub').setAttribute('aria-expanded',useon);var b=$('us');b.hidden=!useon;if(!useon)return;b.textContent='';b.appendChild(el('p','mute',t('usep')));
+ if(!prev||!last){b.appendChild(el('p','',t('measuring')));return}
+ var dt=Math.max(.5,last.at-prev.at),old={},td=0,tu=0;prev.usage.forEach(function(x){old[x.mac]=x});
+ var l=last.usage.map(function(x){var o=old[x.mac]||{down:0,up:0};if(!old[x.mac]&&x.down+x.up>0)o={down:x.down,up:x.up};return{x:x,d:Math.max(0,x.down-o.down)/dt,u:Math.max(0,x.up-o.up)/dt}});
+ l.forEach(function(a){td+=a.d;tu+=a.u});l=l.filter(function(a){return a.d+a.u>=1000}).sort(function(a,c){return c.d+c.u-a.d-a.u});
+ b.appendChild(el('strong','',t('alltot',rate(td),rate(tu))));if(!l.length)b.appendChild(el('p','mute',t('nouse')));
+ var top=l.length?l[0].d+l[0].u:1;l.forEach(function(a){var x=a.x,r=el('div','dev'),g=el('div','row'),n=el('div','grow');
+  n.appendChild(el('strong','',x.who||x.name||t('device')));n.appendChild(el('div','mute',(x.who?(x.name||t('device'))+' - ':'')+t('sofar',size(x.down+x.up))+(x.kind=='code'?'':' - '+t(x.kind+'k'))));g.appendChild(n);
+  var v=el('div');[['dn',a.d],['upl',a.u]].forEach(function(p){var w=el('div');w.appendChild(el('span','mute',t(p[0])+' '));w.appendChild(el('span','num',rate(p[1])));v.appendChild(w)});g.appendChild(v);r.appendChild(g);
+  var bar=el('div','bar');bar.style.width=Math.max(1,Math.round((a.d+a.u)/top*100))+'%';r.appendChild(bar);r.appendChild(addr(x));b.appendChild(r)})}
+$('ub').onclick=function(){useon=!useon;prev=last=null;drawuse();useloop()};
 var asked={},title=document.title;
 function incoming(l){l=l||[];st.requests=l;document.title=(l.length?'('+l.length+') ':'')+title;var b=$('rqs');b.hidden=!l.length;b.textContent='';if(l.length)b.appendChild(el('strong','',t('reqs')));
  l.forEach(function(x){var r=el('div','dev row'),g=el('div','grow');g.appendChild(el('strong','',x.name||x.host||t('device')));g.appendChild(addr(x));r.appendChild(g);r.appendChild(btn(t('answer'),function(){return answer(x)}));b.appendChild(r)});
@@ -873,6 +913,18 @@ function finish(extra) { g.save(); let r = overview(); for (let k, v in extra ||
 switch (a) {
 case 'list':
 	reply(overview());
+case 'usage': {
+	let down = g.counted('down'), up = g.counted('up'), ips = g.addresses(), l = g.dhcp(), r = [], c = clock(true);
+	for (let m, ip in ips) {
+		let d = db.devices[m], code = d ? db.codes[d.code] : null;
+		if (!owner && !(code && code.by == user)) continue;
+		if (!down[ip] && !up[ip]) continue;
+		push(r, { mac: m, ip: ip, name: db.always[m] || d?.name || l[m]?.host || '',
+			who: code ? code.name : null, kind: code ? 'code' : db.always[m] ? 'always' : db.guests[m]?.end > now ? 'guest' : 'none',
+			down: down[ip] || 0, up: up[ip] || 0 });
+	}
+	reply({ at: c[0] + c[1] / 1000000000.0, usage: r });
+}
 case 'requests':
 	reply({ requests: asking() });
 case 'approve': {   // name a waiting person, or add the device to someone who has a code

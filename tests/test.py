@@ -55,6 +55,7 @@ r=api('A',O,action='addadmin',user='sara',max=2,**{P:'firstpass'});ok('add sub-a
 S=api('D',action='adminlogin',user='sara',**{P:'firstpass'}).get('ck');ok('sub must change password',api('D',S,action='create',name='z',limit=1).get('error')=='mustchange')
 ok('sub changes password',api('D',S,action='chpass',old='firstpass',**{P:'sarasecret'}).get('ok'))
 r=api('D',S,action='list');ok('sub sees only own',r.get('codes')==[] and 'admins' not in r,r)
+r=api('D',S,action='usage');ok('sub cannot see others usage',r.get('usage')==[],r)
 ok('sub limit capped',api('D',S,action='create',name='z',limit=3).get('error')=='limit')
 r=api('D',S,action='create',name='Zed',limit=2);ok('sub creates',r.get('created'),r)
 for q in(dict(action='delete',id=cid),dict(action='update',id=cid,limit=1),dict(action='newcode',id=cid),dict(action='kick',mac=B)):ok('sub cannot '+q['action']+' others',api('D',S,**q).get('error')=='bad')
@@ -63,6 +64,9 @@ r=api('A',O,action='list');ok('owner sees who made it',any(c['by']=='sara' for c
 api('A',O,action='setadmin',user='sara',paused=True);ok('paused sub is out',api('D',S,action='list').get('error')=='signin' and api('D',action='adminlogin',user='sara',**{P:'sarasecret'}).get('error')=='wrong')
 api('A',O,action='update',id=cid,paused=True);ok('pausing cuts B',not online('B'));ok('B told paused',api('B',action='me')['state']=='paused')
 api('A',O,action='update',id=cid,paused=False);online('B');time.sleep(6);ok('resume',online('B'))
+u0={x['mac']:x for x in api('A',O,action='usage').get('usage',[])}
+sh('B','curl','-s','-o','/dev/null','http://9.9.9.9/big');r=api('A',O,action='usage');u1={x['mac']:x for x in r.get('usage',[])}
+ok('usage counts the download',5000000<=u1.get(B,{}).get('down',0)-u0.get(B,{}).get('down',0)<6000000 and u1[B]['who']=='علي' and u1[B]['up']<1000000,r)
 api('C',action='login',code=new);ok('two on',online('B') and online('C'));api('A',O,action='update',id=cid,limit=1);ok('lower limit cuts one',online('B')!=online('C'))
 api('A',O,action='addalways',mac='02-00-00-00-00-04',name='TV');ok('always allowed',online('D'));api('A',O,action='delalways',mac='02:00:00:00:00:04');ok('always removed',not online('D'))
 api('A',O,action='update',id=cid,limit=3);r=api('A',O,action='assign',mac='02:00:00:00:00:04',id=cid);ok('give device to person',online('D') and any(d['mac'].endswith('04') for c in r['codes'] for d in c['devices']),r)
