@@ -565,7 +565,7 @@ var T={
  make:['New code','رمز جديد'],pname:['Person\'s name','اسم الشخص'],limit:['Devices at the same time','عدد الأجهزة في نفس الوقت'],own:['Choose the code yourself (optional)','اختر الرمز بنفسك (اختياري)'],create:['Create code','إنشاء الرمز'],
  madefor:['Code for {a}, {b} devices at the same time','رمز {a}، {b} أجهزة في نفس الوقت'],copy:['Copy','نسخ'],copied:['Copied','تم النسخ'],
  people:['People','الأشخاص'],search:['Search by name or code','بحث بالاسم أو الرمز'],none:['No codes yet. Create the first one above.','لا توجد رموز بعد. أنشئ أول رمز أعلاه.'],nomatch:['No match.','لا توجد نتائج.'],
- using:['{a} of {b} online','{a} من {b} متصل'],by:['Added by {a}','أضافه {a}'],pausedtag:['Paused','متوقف'],nodev:['No devices yet','لا توجد أجهزة بعد'],
+ using:['{a} of {b} online','{a} من {b} متصل'],by:['Added by {a}','أضافه {a}'],byowner:['Added by the owner','أضافه المالك'],notyours:['You can delete only people you added. You can pause this person instead.','يمكنك حذف من أضفتهم فقط. يمكنك إيقاف هذا الشخص بدلاً من ذلك.'],pausedtag:['Paused','متوقف'],nodev:['No devices yet','لا توجد أجهزة بعد'],
  pause:['Pause','إيقاف'],resume:['Resume','تشغيل'],setlimit:['Change limit','تغيير العدد'],replace:['Replace code','استبدال الرمز'],del:['Delete','حذف'],showdev:['Devices ({a})','الأجهزة ({a})'],
  delask:['Delete the code for {a}? All their devices are cut off.','حذف رمز {a}؟ ستنقطع كل أجهزته.'],repask:['Give {a} a new code? The old one stops working and their devices must sign in again.','إعطاء {a} رمزاً جديداً؟ سيتوقف القديم ويجب أن تسجل أجهزته الدخول من جديد.'],
  subs:['Sub-admins','المشرفون'],addsub:['Add sub-admin','إضافة مشرف'],maxper:['Most devices per code','أقصى عدد أجهزة لكل رمز'],firstpass:['First password (8 or more characters)','كلمة المرور الأولى (8 أحرف أو أكثر)'],subsmax:['Up to {a} devices per code','حتى {a} أجهزة لكل رمز'],resetpass:['Reset password','إعادة تعيين كلمة المرور'],
@@ -576,7 +576,7 @@ var T={
 };
 WG_EOF
 cat > '/www-wifigate/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css?v=ded9d00c07"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js?v=ded9d00c07"></script></head><body><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css?v=ee14df5c3c"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js?v=ee14df5c3c"></script></head><body><main>
 <header><strong data-t="title"></strong><button class="link" id="lang" type="button"></button></header>
 <div id="gi" class="card made" hidden><strong data-t="gon"></strong><p id="gl"></p><button type="button" class="main" id="gc" data-t="cont"></button></div>
 <form id="f" hidden><h1 data-t="title"></h1><p data-t="enter"></p><label for="c" data-t="code"></label><input id="c" class="code" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="text" maxlength="40"><button class="main" data-t="go"></button></form>
@@ -613,7 +613,7 @@ function boot(){run({action:'me'})}
 </script></body></html>
 WG_EOF
 cat > '/www-wifigate/admin/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css?v=ded9d00c07"><script src="/app.js?v=ded9d00c07"></script></head><body class="admin"><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css?v=ee14df5c3c"><script src="/app.js?v=ee14df5c3c"></script></head><body class="admin"><main>
 <header><strong data-t="atitle"></strong><span><button class="link" id="lang" type="button"></button><button class="link" id="out" type="button" data-t="alogout" hidden></button></span></header>
 <form id="lf" hidden><h1 data-t="atitle"></h1><label for="u" data-t="user"></label><input id="u" autocomplete="username" autocapitalize="none" dir="ltr"><label for="p" data-t="pass"></label><input id="p" type="password" autocomplete="current-password" dir="ltr"><button class="main" data-t="login"></button></form>
 <form id="pf" hidden><h1 data-t="changepass"></h1><p data-t="must" id="mustp"></p><label for="po" data-t="oldpass"></label><input id="po" type="password" autocomplete="current-password" dir="ltr"><label for="pn" data-t="newpass"></label><input id="pn" type="password" autocomplete="new-password" dir="ltr"><button class="main" data-t="savepass"></button></form>
@@ -645,13 +645,13 @@ function num(q,v){return ask(q,{value:v}).then(function(x){return x==null?null:p
 function draw(){if(!st)return;drawuse();if(mlast&&!$('made').hidden)made(mlast,true);$('l').max=st.max;$('q').placeholder=t('search');$('q').setAttribute('aria-label',t('search'));var f=$('q').value.trim().toLowerCase(),box=$('cs');box.textContent='';
  var list=st.codes.filter(function(c){return!f||c.name.toLowerCase().indexOf(f)>=0||c.code.indexOf(f)>=0}).sort(function(a,b){return b.created-a.created});
  if(!list.length)box.appendChild(el('p','mute',t(st.codes.length?'nomatch':'none')));
- list.forEach(function(c){var k=el('div','card'),r=el('div','row'),g=el('div','grow'),n=c.devices.filter(function(d){return d.online}).length;g.appendChild(el('strong','',c.name));var i=el('div',c.paused?'mute':n?'on':'mute',c.paused?t('pausedtag'):t('using',n,c.limit));g.appendChild(i);if(c.by&&c.by!=st.user)g.appendChild(el('div','mute',t('by',c.by)));r.appendChild(g);r.appendChild(el('code','',c.code));k.appendChild(r);
+ list.forEach(function(c){var k=el('div','card'),r=el('div','row'),g=el('div','grow'),n=c.devices.filter(function(d){return d.online}).length;g.appendChild(el('strong','',c.name));var i=el('div',c.paused?'mute':n?'on':'mute',c.paused?t('pausedtag'):t('using',n,c.limit));g.appendChild(i);if(c.by!=st.user)g.appendChild(el('div','mute',c.by?t('by',c.by):t('byowner')));r.appendChild(g);r.appendChild(el('code','',c.code));k.appendChild(r);
   var a=el('div','acts');a.appendChild(btn(t('showdev',c.devices.length),function(){open[c.id]=!open[c.id];draw()}));
   a.appendChild(btn(t('setlimit'),function(){return num(t('limit'),c.limit).then(function(v){if(v!=null)return run({action:'update',id:c.id,limit:v})})}));
   a.appendChild(btn(t(c.paused?'resume':'pause'),function(){return run({action:'update',id:c.id,paused:!c.paused})}));
   a.appendChild(btn(t('rename'),function(){return ask(t('newname'),{value:c.name}).then(function(v){if(v!=null)return run({action:'update',id:c.id,name:v})})}));
   a.appendChild(btn(t('replace'),function(){return ask(t('repask',c.name)).then(function(y){if(y)return run({action:'newcode',id:c.id}).then(function(r){if(r.created)made(r.created)})})}));
-  a.appendChild(btn(t('del'),function(){return ask(t('delask',c.name),{ok:t('del')}).then(function(y){if(y)return run({action:'delete',id:c.id})})},'bad'));k.appendChild(a);
+  if(c.mine)a.appendChild(btn(t('del'),function(){return ask(t('delask',c.name),{ok:t('del')}).then(function(y){if(y)return run({action:'delete',id:c.id})})},'bad'));k.appendChild(a);
   if(open[c.id]){var d=el('div');d.style.marginTop='10px';if(!c.devices.length)d.appendChild(el('p','mute',t('nodev')));c.devices.forEach(function(x){var q=el('div','dev row'),w=el('div','grow');w.appendChild(el('strong','',x.name||t('device')));w.appendChild(el('div',x.online?'on':'mute',x.online?t('online'):t('idle')+', '+ago(x.last,st.now)));w.appendChild(addr(x));q.appendChild(w);q.appendChild(btn(t(x.place?'signout':'remove'),function(){return run({action:'kick',mac:x.mac})},'bad'));d.appendChild(q)});k.appendChild(d)}
   box.appendChild(k)});
  var gs=$('gs');gs.textContent='';if(!st.guests.length)gs.appendChild(el('span','mute',t('noguests')));st.guests.forEach(function(x){var r=el('div','dev row'),g=el('div','grow');g.appendChild(el('strong','',x.name||t('device')));g.appendChild(el('div','on',t('left',dur(x.left))));g.appendChild(addr(x));r.appendChild(g);r.appendChild(btn(t('makep'),function(){return answer({mac:x.mac,ip:x.ip,host:x.host,name:x.name==x.host?'':x.name,t:0},true)}));r.appendChild(btn(t('endg'),function(){return run({action:'endguest',mac:x.mac})},'bad'));gs.appendChild(r)});
@@ -892,10 +892,9 @@ function visitors() {
 
 function overview() {
 	let codes = [];
-	for (let id, c in db.codes)
-		if (owner || c.by == user)
-			push(codes, { id: id, name: c.name, code: c.code, limit: c.limit, paused: !!c.paused, by: owner ? c.by : null,
-				created: c.created, devices: g.devlist(id, null) });
+	for (let id, c in db.codes)   // sub-admins are not told the owner's login name
+		push(codes, { id: id, name: c.name, code: c.code, limit: c.limit, paused: !!c.paused, mine: owner || c.by == user,
+			by: owner || db.admins[c.by]?.role != 'owner' ? c.by : null, created: c.created, devices: g.devlist(id, null) });
 	let r = { user: user, owner: owner, max: owner ? 50 : adm.max, codes: codes, now: now, requests: asking(), guests: visitors() };
 	if (owner) {
 		r.guestset = db.guestset;
@@ -917,10 +916,8 @@ function lim(v) {
 	v = int(v);
 	return v >= 1 && v <= (owner ? 50 : adm.max) ? v : null;
 }
-function own(id) {
-	let c = type(id) == 'string' ? db.codes[id] : null;
-	return c && (owner || c.by == user) ? c : null;
-}
+// every admin can change every person, but a sub-admin deletes only people they added
+function person(id) { return type(id) == 'string' ? db.codes[id] : null; }
 function finish(extra) { g.save(); let r = overview(); for (let k, v in extra || {}) r[k] = v; reply(r); }
 
 switch (a) {
@@ -930,7 +927,7 @@ case 'usage': {
 	let down = g.counted('down'), up = g.counted('up'), ips = g.addresses(), l = g.dhcp(), r = [], c = clock(true);
 	for (let m, ip in ips) {
 		let d = db.devices[m], code = d ? db.codes[d.code] : null;
-		if (!owner && !(code && code.by == user)) continue;
+		if (!owner && !code) continue;
 		if (!down[ip] && !up[ip]) continue;
 		push(r, { mac: m, ip: ip, name: db.always[m] || d?.name || l[m]?.host || '',
 			who: code ? code.name : null, kind: code ? 'code' : db.always[m] ? 'always' : db.guests[m]?.end > now ? 'guest' : 'none',
@@ -944,7 +941,7 @@ case 'approve': {   // name a waiting person, or add the device to someone who h
 	let r = g.ismac(q.mac) ? reqs[q.mac] : null;
 	if (!r && g.ismac(q.mac) && db.guests[q.mac]?.end > now) r = reqs[q.mac] = { name: '', t: now, seen: now };
 	if (!r || r.id || r.no || db.devices[q.mac]) fail('gone');
-	let id = q.id, c = id ? own(id) : null;
+	let id = q.id, c = id ? person(id) : null;
 	if (id && !c) fail('bad');
 	if (c?.paused) fail('paused');
 	if (!c) {
@@ -985,7 +982,7 @@ case 'create': {
 	finish({ created: { name: name, code: db.codes[id].code, limit: l } });
 }
 case 'update': {
-	let c = own(q.id);
+	let c = person(q.id);
 	if (!c) fail('bad');
 	if (exists(q, 'limit')) { let l = lim(q.limit); if (!l) fail('limit'); c.limit = l; }
 	if (exists(q, 'name')) { let n = g.clean(q.name, 60); if (!n) fail('name'); c.name = n; }
@@ -994,19 +991,20 @@ case 'update': {
 	finish();
 }
 case 'newcode': {
-	let c = own(q.id);
+	let c = person(q.id);
 	if (!c) fail('bad');
 	for (let m in g.bound(q.id)) g.drop(m);
 	c.code = g.newcode();
 	finish({ created: { name: c.name, code: c.code, limit: c.limit } });
 }
 case 'delete':
-	if (!own(q.id)) fail('bad');
+	if (!person(q.id)) fail('bad');
+	if (!owner && db.codes[q.id].by != user) fail('notyours');
 	for (let m in g.bound(q.id)) g.drop(m);
 	delete db.codes[q.id];
 	finish();
 case 'kick':
-	if (!g.ismac(q.mac) || !own(db.devices[q.mac]?.code)) fail('bad');
+	if (!g.ismac(q.mac) || !person(db.devices[q.mac]?.code)) fail('bad');
 	g.drop(q.mac);
 	finish();
 }
@@ -1061,7 +1059,7 @@ case 'addalways': {
 	finish();
 }
 case 'assign': {   // give a device that cannot type a code to a person
-	let c = own(q.id);
+	let c = person(q.id);
 	if (!g.ismac(q.mac) || !c) fail('bad');
 	if (c.paused) fail('paused');
 	delete db.hidden[q.mac];

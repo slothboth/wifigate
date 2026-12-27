@@ -11,7 +11,7 @@ It is made for a home, a building or a small community. It has no dependencies b
 - **Ask for a code.** A new person writes their name, and an admin accepts them from a pop-up. Their phone then shows their code.
 - **Guests** get internet for a limited time without a code.
 - **A page for each person** at `http://my.wifi` to see, rename and sign out their own devices, or change their code.
-- **Sub-admins** with their own logins and a maximum number of devices per code.
+- **Sub-admins** with their own logins and a maximum number of devices per code. They see and manage everyone, but delete only people they added.
 - **Live usage**: the speed and data of each device, busiest first. It shows amounts only, never websites.
 - **Always allowed** devices, for TVs, printers and servers.
 
