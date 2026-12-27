@@ -492,6 +492,12 @@ code{direction:ltr;unicode-bidi:isolate;font:600 17px ui-monospace,Menlo,Consola
 input[type=checkbox]{width:24px;min-height:24px;height:24px;margin:0;accent-color:var(--main)}.check{display:flex;align-items:center;gap:10px;min-height:44px}
 .ask{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}.ask .card{width:100%;max-width:420px;margin:0;overflow-wrap:anywhere}.ask .acts button{flex:1;margin-top:8px;width:auto}
 .num{direction:ltr;unicode-bidi:isolate;font-weight:600;white-space:nowrap}.bar{height:6px;border-radius:3px;background:var(--main);margin-top:6px;min-width:2px}
+#app{display:flex;flex-direction:column}#app .side,#app .body{display:contents}
+.o1{order:1}.o2{order:2}.o3{order:3}.o4{order:4}.o5{order:5}.o6{order:6}.o7{order:7}.o8{order:8}.o9{order:9}
+@media(min-width:960px){.admin main{max-width:1500px;padding:16px 32px 64px}.admin #lf,.admin #pf{max-width:440px;margin:0 auto}
+#app{display:grid;grid-template-columns:minmax(300px,360px) minmax(0,1fr);gap:0 32px;align-items:start}#app .top{grid-column:1/-1}#app .side,#app .body{display:block}
+#app .side section:first-child .card{margin-top:28px}#cs{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px;align-items:start;margin-top:12px}#cs .card{margin:0}#cs>p{margin:6px 0}
+.made .big{text-align:start;margin:4px 0}#made{display:flex;align-items:center;gap:8px 24px;flex-wrap:wrap}#mf{display:grid;grid-template-columns:1fr 1fr auto;gap:0 12px;align-items:end}#mf strong{grid-column:1/-1}#mf label[for=mm]{grid-area:2/1}#mf #mm{grid-area:3/1}#mf label[for=mn]{grid-area:2/2}#mf #mn{grid-area:3/2}#mf .main{grid-area:3/3;width:auto;margin:0}}
 WG_EOF
 cat > '/www-wifigate/app.js' <<'WG_EOF'
 var lang='ar';try{lang=localStorage.getItem('wglang')||(/^ar/i.test(navigator.language||'')?'ar':'en')}catch(e){lang=/^ar/i.test(navigator.language||'')?'ar':'en'}
@@ -570,7 +576,7 @@ var T={
 };
 WG_EOF
 cat > '/www-wifigate/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css?v=1ac32c9ed8"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js?v=1ac32c9ed8"></script></head><body><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css?v=ded9d00c07"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js?v=ded9d00c07"></script></head><body><main>
 <header><strong data-t="title"></strong><button class="link" id="lang" type="button"></button></header>
 <div id="gi" class="card made" hidden><strong data-t="gon"></strong><p id="gl"></p><button type="button" class="main" id="gc" data-t="cont"></button></div>
 <form id="f" hidden><h1 data-t="title"></h1><p data-t="enter"></p><label for="c" data-t="code"></label><input id="c" class="code" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="text" maxlength="40"><button class="main" data-t="go"></button></form>
@@ -607,29 +613,36 @@ function boot(){run({action:'me'})}
 </script></body></html>
 WG_EOF
 cat > '/www-wifigate/admin/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css?v=1ac32c9ed8"><script src="/app.js?v=1ac32c9ed8"></script></head><body><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css?v=ded9d00c07"><script src="/app.js?v=ded9d00c07"></script></head><body class="admin"><main>
 <header><strong data-t="atitle"></strong><span><button class="link" id="lang" type="button"></button><button class="link" id="out" type="button" data-t="alogout" hidden></button></span></header>
 <form id="lf" hidden><h1 data-t="atitle"></h1><label for="u" data-t="user"></label><input id="u" autocomplete="username" autocapitalize="none" dir="ltr"><label for="p" data-t="pass"></label><input id="p" type="password" autocomplete="current-password" dir="ltr"><button class="main" data-t="login"></button></form>
 <form id="pf" hidden><h1 data-t="changepass"></h1><p data-t="must" id="mustp"></p><label for="po" data-t="oldpass"></label><input id="po" type="password" autocomplete="current-password" dir="ltr"><label for="pn" data-t="newpass"></label><input id="pn" type="password" autocomplete="new-password" dir="ltr"><button class="main" data-t="savepass"></button></form>
 <p class="err" id="e" role="alert"></p>
 <div id="app" hidden>
-<div id="rqs" class="card made" hidden></div>
-<div class="card made" id="made" hidden><div id="mt"></div><div class="big" id="mc" dir="ltr"></div><div id="mb"></div></div>
-<form class="card" id="cf"><strong data-t="make"></strong><label for="n" data-t="pname"></label><input id="n" maxlength="60" autocomplete="off"><label for="l" data-t="limit"></label><input id="l" type="number" min="1" value="2" inputmode="numeric"><label for="k" data-t="own"></label><input id="k" maxlength="32" autocomplete="off" autocapitalize="none" dir="ltr"><button class="main" data-t="create"></button></form>
-<div class="row"><h2 data-t="people"></h2><button type="button" id="rf" data-t="refresh"></button></div><input id="q" type="search"><div id="cs"></div>
-<div class="row"><h2 data-t="useh"></h2><button type="button" id="ub" aria-expanded="false"></button></div><div class="card" id="us" hidden></div>
-<h2 data-t="guestsh"></h2><div class="card" id="gs"></div>
-<div id="ow" hidden><form class="card" id="gf"><strong data-t="gset"></strong><label class="check"><input type="checkbox" id="go"><span data-t="gallow"></span></label><label for="gm" data-t="gmin"></label><input id="gm" type="number" min="5" max="1440" inputmode="numeric"><label for="gw" data-t="gwait"></label><input id="gw" type="number" min="0" max="720" inputmode="numeric"><label for="gx" data-t="gmax"></label><input id="gx" type="number" min="1" max="50" inputmode="numeric"><button class="main" data-t="savep"></button></form><h2 data-t="subs"></h2><div id="as"></div><form class="card" id="af"><strong data-t="addsub"></strong><label for="au" data-t="user"></label><input id="au" autocomplete="off" autocapitalize="none" dir="ltr"><label for="ap" data-t="firstpass"></label><input id="ap" autocomplete="off" autocapitalize="none" dir="ltr"><label for="am" data-t="maxper"></label><input id="am" type="number" min="1" max="50" value="3" inputmode="numeric"><button class="main" data-t="addsub"></button></form>
-<h2 data-t="alwaysh"></h2><p class="mute" data-t="alwayshelp"></p><div class="card" id="al"></div><form class="card" id="mf"><strong data-t="addmac"></strong><label for="mm" data-t="macl"></label><input id="mm" dir="ltr" autocomplete="off" autocapitalize="none" maxlength="17"><label for="mn" data-t="dname"></label><input id="mn" autocomplete="off" maxlength="40"><button class="main" data-t="allow"></button></form><h2 data-t="waiting"></h2><p class="mute" data-t="waithelp"></p><div class="card" id="wt"></div><button type="button" id="uh" hidden></button></div>
-<h2 data-t="changepass"></h2><button type="button" id="cp" data-t="changepass"></button></div>
+<div class="top"><div id="rqs" class="card made" hidden></div>
+<div class="card made" id="made" hidden><div id="mt"></div><div class="big" id="mc" dir="ltr"></div><div id="mb"></div></div></div>
+<div class="side">
+<section class="o1"><form class="card" id="cf"><strong data-t="make"></strong><label for="n" data-t="pname"></label><input id="n" maxlength="60" autocomplete="off"><label for="l" data-t="limit"></label><input id="l" type="number" min="1" value="2" inputmode="numeric"><label for="k" data-t="own"></label><input id="k" maxlength="32" autocomplete="off" autocapitalize="none" dir="ltr"><button class="main" data-t="create"></button></form></section>
+<section class="o5 own" hidden><form class="card" id="gf"><strong data-t="gset"></strong><label class="check"><input type="checkbox" id="go"><span data-t="gallow"></span></label><label for="gm" data-t="gmin"></label><input id="gm" type="number" min="5" max="1440" inputmode="numeric"><label for="gw" data-t="gwait"></label><input id="gw" type="number" min="0" max="720" inputmode="numeric"><label for="gx" data-t="gmax"></label><input id="gx" type="number" min="1" max="50" inputmode="numeric"><button class="main" data-t="savep"></button></form></section>
+<section class="o6 own" hidden><h2 data-t="subs"></h2><div id="as"></div><form class="card" id="af"><strong data-t="addsub"></strong><label for="au" data-t="user"></label><input id="au" autocomplete="off" autocapitalize="none" dir="ltr"><label for="ap" data-t="firstpass"></label><input id="ap" autocomplete="off" autocapitalize="none" dir="ltr"><label for="am" data-t="maxper"></label><input id="am" type="number" min="1" max="50" value="3" inputmode="numeric"><button class="main" data-t="addsub"></button></form></section>
+<section class="o9"><h2 data-t="changepass"></h2><button type="button" id="cp" data-t="changepass"></button></section>
+</div>
+<div class="body">
+<section class="o2"><div class="row"><h2 data-t="people"></h2><button type="button" id="rf" data-t="refresh"></button></div><input id="q" type="search"><div id="cs"></div></section>
+<section class="o3"><div class="row"><h2 data-t="useh"></h2><button type="button" id="ub" aria-expanded="false"></button></div><div class="card" id="us" hidden></div></section>
+<section class="o4"><h2 data-t="guestsh"></h2><div class="card" id="gs"></div></section>
+<section class="o8 own" hidden><h2 data-t="waiting"></h2><p class="mute" data-t="waithelp"></p><div class="card" id="wt"></div><button type="button" id="uh" hidden></button></section>
+<section class="o7 own" hidden><h2 data-t="alwaysh"></h2><p class="mute" data-t="alwayshelp"></p><div class="card" id="al"></div><form class="card" id="mf"><strong data-t="addmac"></strong><label for="mm" data-t="macl"></label><input id="mm" dir="ltr" autocomplete="off" autocapitalize="none" maxlength="17"><label for="mn" data-t="dname"></label><input id="mn" autocomplete="off" maxlength="40"><button class="main" data-t="allow"></button></form></section>
+</div></div>
 </main><script>
 var st,open={},forced=false;function err(k){$('e').textContent=k?t(k=='limit'?'elimit':k):'';if(k)$('e').scrollIntoView({block:'center'})}
 function view(v){$('lf').hidden=v!='login';$('pf').hidden=v!='pass';$('app').hidden=v!='app';$('out').hidden=v=='login'}
 function run(o){return api(o).then(function(r){if(r.error=='signin'){st=null;view('login');err('');return r}if(r.error=='mustchange'){forced=true;$('mustp').hidden=false;view('pass');err('');return r}if(r.error){err(r.error);return r}err('');if(r.codes){st=r;view('app');draw();incoming(r.requests)}return r})}
 function boot(){run({action:'list'})}
-function made(m){$('made').hidden=false;$('mt').textContent=t('madefor',m.name,m.limit);$('mc').textContent=m.code;$('mb').textContent='';$('mb').appendChild(btn(t('copy'),function(){copyfrom($('mc'),$('mb').firstChild)}));$('made').scrollIntoView({block:'center'})}
+var mlast;
+function made(m,quiet){mlast=m;$('made').hidden=false;$('mt').textContent=t('madefor',m.name,m.limit);$('mc').textContent=m.code;$('mb').textContent='';$('mb').appendChild(btn(t('copy'),function(){copyfrom($('mc'),$('mb').firstChild)}));if(!quiet)$('made').scrollIntoView({block:'center'})}
 function num(q,v){return ask(q,{value:v}).then(function(x){return x==null?null:parseInt(x.replace(/[٠-٩]/g,function(d){return'٠١٢٣٤٥٦٧٨٩'.indexOf(d)}),10)||0})}
-function draw(){if(!st)return;drawuse();$('l').max=st.max;$('q').placeholder=t('search');$('q').setAttribute('aria-label',t('search'));var f=$('q').value.trim().toLowerCase(),box=$('cs');box.textContent='';
+function draw(){if(!st)return;drawuse();if(mlast&&!$('made').hidden)made(mlast,true);$('l').max=st.max;$('q').placeholder=t('search');$('q').setAttribute('aria-label',t('search'));var f=$('q').value.trim().toLowerCase(),box=$('cs');box.textContent='';
  var list=st.codes.filter(function(c){return!f||c.name.toLowerCase().indexOf(f)>=0||c.code.indexOf(f)>=0}).sort(function(a,b){return b.created-a.created});
  if(!list.length)box.appendChild(el('p','mute',t(st.codes.length?'nomatch':'none')));
  list.forEach(function(c){var k=el('div','card'),r=el('div','row'),g=el('div','grow'),n=c.devices.filter(function(d){return d.online}).length;g.appendChild(el('strong','',c.name));var i=el('div',c.paused?'mute':n?'on':'mute',c.paused?t('pausedtag'):t('using',n,c.limit));g.appendChild(i);if(c.by&&c.by!=st.user)g.appendChild(el('div','mute',t('by',c.by)));r.appendChild(g);r.appendChild(el('code','',c.code));k.appendChild(r);
@@ -642,7 +655,7 @@ function draw(){if(!st)return;drawuse();$('l').max=st.max;$('q').placeholder=t('
   if(open[c.id]){var d=el('div');d.style.marginTop='10px';if(!c.devices.length)d.appendChild(el('p','mute',t('nodev')));c.devices.forEach(function(x){var q=el('div','dev row'),w=el('div','grow');w.appendChild(el('strong','',x.name||t('device')));w.appendChild(el('div',x.online?'on':'mute',x.online?t('online'):t('idle')+', '+ago(x.last,st.now)));w.appendChild(addr(x));q.appendChild(w);q.appendChild(btn(t(x.place?'signout':'remove'),function(){return run({action:'kick',mac:x.mac})},'bad'));d.appendChild(q)});k.appendChild(d)}
   box.appendChild(k)});
  var gs=$('gs');gs.textContent='';if(!st.guests.length)gs.appendChild(el('span','mute',t('noguests')));st.guests.forEach(function(x){var r=el('div','dev row'),g=el('div','grow');g.appendChild(el('strong','',x.name||t('device')));g.appendChild(el('div','on',t('left',dur(x.left))));g.appendChild(addr(x));r.appendChild(g);r.appendChild(btn(t('makep'),function(){return answer({mac:x.mac,ip:x.ip,host:x.host,name:x.name==x.host?'':x.name,t:0},true)}));r.appendChild(btn(t('endg'),function(){return run({action:'endguest',mac:x.mac})},'bad'));gs.appendChild(r)});
- $('ow').hidden=!st.owner;if(!st.owner)return;
+ document.querySelectorAll('.own').forEach(function(e){e.hidden=!st.owner});if(!st.owner)return;
  if(!$('gf').contains(document.activeElement)){$('go').checked=st.guestset.on;$('gm').value=st.guestset.minutes;$('gw').value=st.guestset.wait;$('gx').value=st.guestset.max}
 $('uh').hidden=!st.hidden;$('uh').textContent=t('unhide',st.hidden);
  var as=$('as');as.textContent='';st.admins.forEach(function(x){var k=el('div','card'),a=el('div','acts');k.appendChild(el('strong','',x.user));k.appendChild(el('div','mute',x.paused?t('pausedtag'):t('subsmax',x.max)));
