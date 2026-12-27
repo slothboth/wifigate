@@ -112,7 +112,7 @@ if (a == 'signout' || a == 'rename' || a == 'changecode') {
 	if (!id || !db.codes[id]) fail('signin');
 	if (db.codes[id].paused) fail('paused');
 	if (a == 'changecode') {
-		for (let m in g.bound(id)) if (m != mac) g.drop(m);
+		for (let m in g.bound(id)) if (m != mac) g.drop(m, 'newcode', db.devices[mac].name);
 		db.codes[id].code = g.newcode();
 		g.save();
 		let r = me();
@@ -120,7 +120,7 @@ if (a == 'signout' || a == 'rename' || a == 'changecode') {
 		reply(r);
 	}
 	if (!g.ismac(q.mac) || db.devices[q.mac]?.code != id) fail('bad');
-	if (a == 'signout') g.drop(q.mac);
+	if (a == 'signout') g.drop(q.mac, q.mac == mac ? 'self' : 'person', db.devices[mac].name);
 	else db.devices[q.mac].name = g.clean(q.name, 40);
 	g.save();
 	reply(me());
@@ -206,7 +206,11 @@ function overview() {
 		r.waiting = [];
 		let l = g.dhcp();
 		for (let m, x in l)
-			if (!db.always[m] && !db.devices[m] && !db.hidden[m] && !(db.guests[m]?.end > now)) push(r.waiting, { mac: m, ip: x.ip, name: x.host });
+			if (!db.always[m] && !db.devices[m] && !db.hidden[m] && !(db.guests[m]?.end > now)) {
+				let v = db.lost[m], e = db.guests[m];
+				if (e && !(v?.t >= e.end)) v = { why: 'guest', t: e.end };
+				push(r.waiting, { mac: m, ip: x.ip, name: v?.name || x.host, lost: v ? { ...v, back: !!db.codes[v.id] } : null });
+			}
 	}
 	return r;
 }
@@ -291,19 +295,19 @@ case 'update': {
 case 'newcode': {
 	let c = person(q.id);
 	if (!c) fail('bad');
-	for (let m in g.bound(q.id)) g.drop(m);
+	for (let m in g.bound(q.id)) g.drop(m, 'newcode', user);
 	c.code = g.newcode();
 	finish({ created: { name: c.name, code: c.code, limit: c.limit } });
 }
 case 'delete':
 	if (!person(q.id)) fail('bad');
 	if (!owner && db.codes[q.id].by != user) fail('notyours');
-	for (let m in g.bound(q.id)) g.drop(m);
+	for (let m in g.bound(q.id)) g.drop(m, 'deleted', user);
 	delete db.codes[q.id];
 	finish();
 case 'kick':
 	if (!g.ismac(q.mac) || !person(db.devices[q.mac]?.code)) fail('bad');
-	g.drop(q.mac);
+	g.drop(q.mac, 'admin', user);
 	finish();
 }
 
@@ -352,6 +356,7 @@ case 'addalways': {
 	db.always[m] = g.clean(q.name, 40) || g.clean(g.dhcp()[m]?.host, 40) || m;
 	delete db.hidden[m];
 	g.drop(m);
+	delete db.lost[m];
 	g.endguest(m);
 	g.nftset('add', 'always', m);
 	finish();

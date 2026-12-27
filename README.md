@@ -20,6 +20,10 @@ It is made for a home, a building or a small community. It has no dependencies b
 - OpenWrt 25.12 in router mode, with LuCI. Written for and used on a Netgear R6120. Other versions with `ucode`, `nftables` and `uhttpd` may work.
 - Other routers can be used as wired **access points**. They must not be in router mode, or everyone behind them looks like one device.
 
+## When a device leaves its person
+
+A person's devices are remembered until someone removes them, the code is replaced, or the device is unused for 6 months. The admin page shows why a device lost its person, with a button to put it back. Phones that use a private Wi-Fi address can still look new after joining a network with another name, so give all access points the same name.
+
 ## Install
 
 On the router, as `root` over SSH:

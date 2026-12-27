@@ -8,6 +8,8 @@ const ARP = '/proc/net/arp';
 const MACRE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
 const DAY = 86400;
 const IDLE_MIN = 10;
+const KEEP = 50;           // devices remembered per person, however few may be online
+const FORGET = 180 * DAY;  // a device unused this long is forgotten
 
 let lockfh;
 let db;
@@ -28,7 +30,9 @@ function readjson(path, def) {
 
 function writejson(path, val) {
 	let tmp = path + '.new';
-	if (fs.writefile(tmp, sprintf('%J', val)) == null) return false;
+	let s = sprintf('%J', val);
+	// a full disk must not replace good data with half a file
+	if (fs.writefile(tmp, s) != length(s)) { fs.unlink(tmp); return false; }
 	fs.chmod(tmp, 0600);
 	return fs.rename(tmp, path);
 }
@@ -51,6 +55,7 @@ function init() {
 	db.always ??= {};
 	db.admins ??= {};
 	db.hidden ??= {};
+	db.lost ??= {};      // mac -> why a device was taken off a person
 	db.guests ??= {};    // mac -> { t: started, end: stops }
 	db.guestset ??= { on: true, minutes: 30, wait: 24, max: 5 };
 	return db;
@@ -59,7 +64,9 @@ function init() {
 function save() {
 	let cur = fs.readfile(CONF + '/data.json');
 	if (cur) { fs.writefile(CONF + '/data.bak', cur); fs.chmod(CONF + '/data.bak', 0600); }
-	return writejson(CONF + '/data.json', db);
+	let ok = writejson(CONF + '/data.json', db);
+	system('sync');   // a power cut right after a change must not lose it
+	return ok;
 }
 
 function done() { lockfh?.lock('u'); lockfh?.close(); lockfh = null; }
@@ -225,7 +232,17 @@ function find_code(code) {
 
 function bound(id) { return filter(keys(db.devices), m => db.devices[m].code == id); }
 
-function drop(mac) { cut(mac); delete db.devices[mac]; }
+// Take a device off its person, and remember why so the owner can see it and put it back
+function drop(mac, why, by) {
+	let d = db.devices[mac];
+	cut(mac);
+	if (d && why) {
+		db.lost[mac] = { t: time(), id: d.code, who: db.codes[d.code]?.name, name: d.name, why: why, by: by };
+		let old = sort(keys(db.lost), (a, b) => db.lost[a].t - db.lost[b].t);
+		while (length(old) > 200) delete db.lost[shift(old)];
+	}
+	delete db.devices[mac];
+}
 
 // Give a device a place. Idle devices lose theirs only when somebody needs it.
 function admit(mac) {
@@ -263,15 +280,29 @@ function bind(mac, id) {
 		cut(mac);
 		endguest(mac);
 		let c = db.codes[id], now = time();
-		db.devices[mac] = { code: id, name: old?.name || clean(dhcp()[mac]?.host, 40), added: now, last: now };
+		db.devices[mac] = { code: id, name: old?.name || db.lost[mac]?.name || clean(dhcp()[mac]?.host, 40), added: now, last: now };
+		delete db.lost[mac];
 		c.joins = filter(c.joins || [], t => t > now - 30 * DAY);
 		push(c.joins, now);
 		if (length(c.joins) > 20) shift(c.joins);
-		// keep the remembered list short
-		let last = lastseen(), max = c.limit * 3 > 10 ? c.limit * 3 : 10;
-		let list = sort(filter(bound(id), m => m != mac),
-			(a, b) => (last[a] || db.devices[a].last) - (last[b] || db.devices[b].last));
-		while (length(list) >= max) drop(shift(list));
+		// a very long list loses its longest unused devices, never one that is online
+		let mine = bound(id), extra = length(mine) - max(KEEP, c.limit * 2);
+		if (extra > 0) {
+			let last = lastseen(), allowed = members('allowed');
+			let list = sort(filter(mine, m => m != mac && !allowed[m]),
+				(a, b) => (last[a] || db.devices[a].last) - (last[b] || db.devices[b].last));
+			while (extra-- > 0 && length(list)) drop(shift(list), 'many');
+		}
+	}
+}
+
+// Once a day: store last use, forget what nobody has used for months
+function forget() {
+	let last = lastseen(), now = time(), allowed = members('allowed');
+	for (let m in keys(db.devices)) {
+		let d = db.devices[m];
+		d.last = allowed[m] ? now : max(d.last || 0, last[m] || 0);
+		if (d.last < now - FORGET) drop(m, 'unused');
 	}
 }
 
@@ -314,4 +345,4 @@ function checkpw(user, pw) {
 
 export { CONF, RUN, DAY, init, save, done, readjson, writejson, sh, ismac, members, counted, nftset, cut, ruleset, startguest, endguest,
 	lastseen, dhcp, addresses, mac_of, clean, normcode, random_bytes, hex, newcode, find_code, bound, drop, admit,
-	enforce, bind, devlist, setpw, checkpw };
+	enforce, bind, forget, devlist, setpw, checkpw };

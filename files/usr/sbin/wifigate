@@ -23,7 +23,13 @@ function tick(n) {
 	let knock = g.members('knock');
 	if (length(knock)) {
 		let db = g.init();
-		for (let m in knock) if (db.devices[m]) g.admit(m);
+		let now = time(), used = false;
+		for (let m in knock) {
+			let d = db.devices[m];
+			// store the day of use here too: with daily power cuts the once-a-day save may never run
+			if (d && g.admit(m) && now > (d.last || 0) + g.DAY) { d.last = now; used = true; }
+		}
+		if (used) g.save();
 		g.done();
 	}
 	if (n % 12 == 0) {
@@ -42,15 +48,9 @@ function tick(n) {
 			g.done();
 		}
 	}
-	// once a day: store last use, forget entries unused for 30 days
 	if (n % 17280 == 17279) {
-		let db = g.init(), last = g.lastseen(), now = time();
-		for (let m in keys(db.devices)) {
-			let d = db.devices[m];
-			if (last[m]) d.last = last[m];
-			if (d.last < now - 30 * g.DAY && !g.members('allowed')[m]) g.drop(m);
-			else if (d.last < now - 30 * g.DAY) d.last = d.last < 1700000000 ? now : d.last;
-		}
+		g.init();
+		g.forget();
 		g.save();
 		g.done();
 	}

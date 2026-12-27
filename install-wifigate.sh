@@ -69,7 +69,13 @@ function tick(n) {
 	let knock = g.members('knock');
 	if (length(knock)) {
 		let db = g.init();
-		for (let m in knock) if (db.devices[m]) g.admit(m);
+		let now = time(), used = false;
+		for (let m in knock) {
+			let d = db.devices[m];
+			// store the day of use here too: with daily power cuts the once-a-day save may never run
+			if (d && g.admit(m) && now > (d.last || 0) + g.DAY) { d.last = now; used = true; }
+		}
+		if (used) g.save();
 		g.done();
 	}
 	if (n % 12 == 0) {
@@ -88,15 +94,9 @@ function tick(n) {
 			g.done();
 		}
 	}
-	// once a day: store last use, forget entries unused for 30 days
 	if (n % 17280 == 17279) {
-		let db = g.init(), last = g.lastseen(), now = time();
-		for (let m in keys(db.devices)) {
-			let d = db.devices[m];
-			if (last[m]) d.last = last[m];
-			if (d.last < now - 30 * g.DAY && !g.members('allowed')[m]) g.drop(m);
-			else if (d.last < now - 30 * g.DAY) d.last = d.last < 1700000000 ? now : d.last;
-		}
+		g.init();
+		g.forget();
 		g.save();
 		g.done();
 	}
@@ -159,6 +159,8 @@ const ARP = '/proc/net/arp';
 const MACRE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
 const DAY = 86400;
 const IDLE_MIN = 10;
+const KEEP = 50;           // devices remembered per person, however few may be online
+const FORGET = 180 * DAY;  // a device unused this long is forgotten
 
 let lockfh;
 let db;
@@ -179,7 +181,9 @@ function readjson(path, def) {
 
 function writejson(path, val) {
 	let tmp = path + '.new';
-	if (fs.writefile(tmp, sprintf('%J', val)) == null) return false;
+	let s = sprintf('%J', val);
+	// a full disk must not replace good data with half a file
+	if (fs.writefile(tmp, s) != length(s)) { fs.unlink(tmp); return false; }
 	fs.chmod(tmp, 0600);
 	return fs.rename(tmp, path);
 }
@@ -202,6 +206,7 @@ function init() {
 	db.always ??= {};
 	db.admins ??= {};
 	db.hidden ??= {};
+	db.lost ??= {};      // mac -> why a device was taken off a person
 	db.guests ??= {};    // mac -> { t: started, end: stops }
 	db.guestset ??= { on: true, minutes: 30, wait: 24, max: 5 };
 	return db;
@@ -210,7 +215,9 @@ function init() {
 function save() {
 	let cur = fs.readfile(CONF + '/data.json');
 	if (cur) { fs.writefile(CONF + '/data.bak', cur); fs.chmod(CONF + '/data.bak', 0600); }
-	return writejson(CONF + '/data.json', db);
+	let ok = writejson(CONF + '/data.json', db);
+	system('sync');   // a power cut right after a change must not lose it
+	return ok;
 }
 
 function done() { lockfh?.lock('u'); lockfh?.close(); lockfh = null; }
@@ -376,7 +383,17 @@ function find_code(code) {
 
 function bound(id) { return filter(keys(db.devices), m => db.devices[m].code == id); }
 
-function drop(mac) { cut(mac); delete db.devices[mac]; }
+// Take a device off its person, and remember why so the owner can see it and put it back
+function drop(mac, why, by) {
+	let d = db.devices[mac];
+	cut(mac);
+	if (d && why) {
+		db.lost[mac] = { t: time(), id: d.code, who: db.codes[d.code]?.name, name: d.name, why: why, by: by };
+		let old = sort(keys(db.lost), (a, b) => db.lost[a].t - db.lost[b].t);
+		while (length(old) > 200) delete db.lost[shift(old)];
+	}
+	delete db.devices[mac];
+}
 
 // Give a device a place. Idle devices lose theirs only when somebody needs it.
 function admit(mac) {
@@ -414,15 +431,29 @@ function bind(mac, id) {
 		cut(mac);
 		endguest(mac);
 		let c = db.codes[id], now = time();
-		db.devices[mac] = { code: id, name: old?.name || clean(dhcp()[mac]?.host, 40), added: now, last: now };
+		db.devices[mac] = { code: id, name: old?.name || db.lost[mac]?.name || clean(dhcp()[mac]?.host, 40), added: now, last: now };
+		delete db.lost[mac];
 		c.joins = filter(c.joins || [], t => t > now - 30 * DAY);
 		push(c.joins, now);
 		if (length(c.joins) > 20) shift(c.joins);
-		// keep the remembered list short
-		let last = lastseen(), max = c.limit * 3 > 10 ? c.limit * 3 : 10;
-		let list = sort(filter(bound(id), m => m != mac),
-			(a, b) => (last[a] || db.devices[a].last) - (last[b] || db.devices[b].last));
-		while (length(list) >= max) drop(shift(list));
+		// a very long list loses its longest unused devices, never one that is online
+		let mine = bound(id), extra = length(mine) - max(KEEP, c.limit * 2);
+		if (extra > 0) {
+			let last = lastseen(), allowed = members('allowed');
+			let list = sort(filter(mine, m => m != mac && !allowed[m]),
+				(a, b) => (last[a] || db.devices[a].last) - (last[b] || db.devices[b].last));
+			while (extra-- > 0 && length(list)) drop(shift(list), 'many');
+		}
+	}
+}
+
+// Once a day: store last use, forget what nobody has used for months
+function forget() {
+	let last = lastseen(), now = time(), allowed = members('allowed');
+	for (let m in keys(db.devices)) {
+		let d = db.devices[m];
+		d.last = allowed[m] ? now : max(d.last || 0, last[m] || 0);
+		if (d.last < now - FORGET) drop(m, 'unused');
 	}
 }
 
@@ -465,7 +496,7 @@ function checkpw(user, pw) {
 
 export { CONF, RUN, DAY, init, save, done, readjson, writejson, sh, ismac, members, counted, nftset, cut, ruleset, startguest, endguest,
 	lastseen, dhcp, addresses, mac_of, clean, normcode, random_bytes, hex, newcode, find_code, bound, drop, admit,
-	enforce, bind, devlist, setpw, checkpw };
+	enforce, bind, forget, devlist, setpw, checkpw };
 WG_EOF
 cat > '/www-wifigate/app.css' <<'WG_EOF'
 :root{color-scheme:light dark;--bg:#f3f5f4;--card:#fff;--ink:#17211d;--mute:#5a6963;--line:#d9e0dd;--main:#0b6b50;--on:#fff;--bad:#b3261e;--soft:#e4f1ec;--warn:#fff3d6;--wink:#5c4300}
@@ -565,7 +596,9 @@ var T={
  make:['New code','رمز جديد'],pname:['Person\'s name','اسم الشخص'],limit:['Devices at the same time','عدد الأجهزة في نفس الوقت'],own:['Choose the code yourself (optional)','اختر الرمز بنفسك (اختياري)'],create:['Create code','إنشاء الرمز'],
  madefor:['Code for {a}, {b} devices at the same time','رمز {a}، {b} أجهزة في نفس الوقت'],copy:['Copy','نسخ'],copied:['Copied','تم النسخ'],
  people:['People','الأشخاص'],search:['Search by name or code','بحث بالاسم أو الرمز'],none:['No codes yet. Create the first one above.','لا توجد رموز بعد. أنشئ أول رمز أعلاه.'],nomatch:['No match.','لا توجد نتائج.'],
- using:['{a} of {b} online','{a} من {b} متصل'],by:['Added by {a}','أضافه {a}'],byowner:['Added by the owner','أضافه المالك'],notyours:['You can delete only people you added. You can pause this person instead.','يمكنك حذف من أضفتهم فقط. يمكنك إيقاف هذا الشخص بدلاً من ذلك.'],pausedtag:['Paused','متوقف'],nodev:['No devices yet','لا توجد أجهزة بعد'],
+ using:['{a} of {b} online','{a} من {b} متصل'],by:['Added by {a}','أضافه {a}'],waswith:['Was with {a}.','كان مع {a}.'],putback:['Put back with {a}','إعادة إلى {a}'],private:['Private address: it can change and look like a new device.','عنوان خاص: قد يتغير فيظهر كجهاز جديد.'],
+ why_self:['Signed out on the device itself,','سجّل الخروج من الجهاز نفسه،'],why_person:['Signed out from "{a}" with the same code,','سُجّل خروجه من "{a}" بنفس الرمز،'],why_newcode:['The code was changed by "{a}",','غيّر "{a}" الرمز،'],why_deleted:['The person was deleted by "{a}",','حذف "{a}" هذا الشخص،'],why_admin:['Removed by admin "{a}",','أزاله المشرف "{a}"،'],why_many:['Removed because the person has too many devices,','أزيل لكثرة أجهزة هذا الشخص،'],why_unused:['Not used for 6 months,','لم يُستخدم منذ 6 أشهر،'],why_guest:['Was a guest, and the time ended','كان ضيفاً وانتهى وقته'],
+ byowner:['Added by the owner','أضافه المالك'],notyours:['You can delete only people you added. You can pause this person instead.','يمكنك حذف من أضفتهم فقط. يمكنك إيقاف هذا الشخص بدلاً من ذلك.'],pausedtag:['Paused','متوقف'],nodev:['No devices yet','لا توجد أجهزة بعد'],
  pause:['Pause','إيقاف'],resume:['Resume','تشغيل'],setlimit:['Change limit','تغيير العدد'],replace:['Replace code','استبدال الرمز'],del:['Delete','حذف'],showdev:['Devices ({a})','الأجهزة ({a})'],
  delask:['Delete the code for {a}? All their devices are cut off.','حذف رمز {a}؟ ستنقطع كل أجهزته.'],repask:['Give {a} a new code? The old one stops working and their devices must sign in again.','إعطاء {a} رمزاً جديداً؟ سيتوقف القديم ويجب أن تسجل أجهزته الدخول من جديد.'],
  subs:['Sub-admins','المشرفون'],addsub:['Add sub-admin','إضافة مشرف'],maxper:['Most devices per code','أقصى عدد أجهزة لكل رمز'],firstpass:['First password (8 or more characters)','كلمة المرور الأولى (8 أحرف أو أكثر)'],subsmax:['Up to {a} devices per code','حتى {a} أجهزة لكل رمز'],resetpass:['Reset password','إعادة تعيين كلمة المرور'],
@@ -576,7 +609,7 @@ var T={
 };
 WG_EOF
 cat > '/www-wifigate/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css?v=ee14df5c3c"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js?v=ee14df5c3c"></script></head><body><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css?v=81372b346a"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js?v=81372b346a"></script></head><body><main>
 <header><strong data-t="title"></strong><button class="link" id="lang" type="button"></button></header>
 <div id="gi" class="card made" hidden><strong data-t="gon"></strong><p id="gl"></p><button type="button" class="main" id="gc" data-t="cont"></button></div>
 <form id="f" hidden><h1 data-t="title"></h1><p data-t="enter"></p><label for="c" data-t="code"></label><input id="c" class="code" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="text" maxlength="40"><button class="main" data-t="go"></button></form>
@@ -613,7 +646,7 @@ function boot(){run({action:'me'})}
 </script></body></html>
 WG_EOF
 cat > '/www-wifigate/admin/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css?v=ee14df5c3c"><script src="/app.js?v=ee14df5c3c"></script></head><body class="admin"><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css?v=81372b346a"><script src="/app.js?v=81372b346a"></script></head><body class="admin"><main>
 <header><strong data-t="atitle"></strong><span><button class="link" id="lang" type="button"></button><button class="link" id="out" type="button" data-t="alogout" hidden></button></span></header>
 <form id="lf" hidden><h1 data-t="atitle"></h1><label for="u" data-t="user"></label><input id="u" autocomplete="username" autocapitalize="none" dir="ltr"><label for="p" data-t="pass"></label><input id="p" type="password" autocomplete="current-password" dir="ltr"><button class="main" data-t="login"></button></form>
 <form id="pf" hidden><h1 data-t="changepass"></h1><p data-t="must" id="mustp"></p><label for="po" data-t="oldpass"></label><input id="po" type="password" autocomplete="current-password" dir="ltr"><label for="pn" data-t="newpass"></label><input id="pn" type="password" autocomplete="new-password" dir="ltr"><button class="main" data-t="savepass"></button></form>
@@ -660,10 +693,10 @@ function draw(){if(!st)return;drawuse();if(mlast&&!$('made').hidden)made(mlast,t
 $('uh').hidden=!st.hidden;$('uh').textContent=t('unhide',st.hidden);
  var as=$('as');as.textContent='';st.admins.forEach(function(x){var k=el('div','card'),a=el('div','acts');k.appendChild(el('strong','',x.user));k.appendChild(el('div','mute',x.paused?t('pausedtag'):t('subsmax',x.max)));
   a.appendChild(btn(t('setlimit'),function(){return num(t('maxper'),x.max).then(function(v){if(v!=null)return run({action:'setadmin',user:x.user,max:v})})}));a.appendChild(btn(t('resetpass'),function(){return ask(t('firstpass'),{value:''}).then(function(v){if(v!=null)return run({action:'setadmin',user:x.user,pass:v})})}));a.appendChild(btn(t(x.paused?'resume':'pause'),function(){return run({action:'setadmin',user:x.user,paused:!x.paused})}));a.appendChild(btn(t('remove'),function(){return ask(t('subdel',x.user),{ok:t('remove')}).then(function(y){if(y)return run({action:'deladmin',user:x.user})})},'bad'));k.appendChild(a);as.appendChild(k)});
- function rows(id,l,f){var b=$(id);b.textContent='';if(!l.length)b.appendChild(el('span','mute','-'));l.forEach(function(x){var r=el('div','dev row'),g=el('div','grow');g.appendChild(el('strong','',x.name||t('device')));g.appendChild(addr(x));r.appendChild(g);f(x).forEach(function(z){r.appendChild(z)});b.appendChild(r)})}
+ function rows(id,l,f,h){var b=$(id);b.textContent='';if(!l.length)b.appendChild(el('span','mute','-'));l.forEach(function(x){var r=el('div','dev row'),g=el('div','grow');g.appendChild(el('strong','',x.name||t('device')));g.appendChild(addr(x));if(h)h(x,g);r.appendChild(g);f(x).forEach(function(z){r.appendChild(z)});b.appendChild(r)})}
  rows('al',st.always,function(x){return[btn(t('rename'),function(){return ask(t('newname'),{value:x.name}).then(function(v){if(v!=null)return run({action:'addalways',mac:x.mac,name:v})})}),btn(t('remove'),function(){return run({action:'delalways',mac:x.mac})},'bad')]});
- rows('wt',st.waiting,function(x){return[btn(t('allow'),function(){return ask(t('dname'),{value:x.name,ok:t('allow')}).then(function(v){if(v!=null)return run({action:'addalways',mac:x.mac,name:v})})}),
-  btn(t('assign'),function(){var l=st.codes.filter(function(c){return!c.paused}).map(function(c){return[c.id,c.name]});if(!l.length){err('nopeople');return}return ask(t('who'),{list:l}).then(function(v){if(v)return run({action:'assign',mac:x.mac,id:v})})}),btn(t('hide'),function(){return run({action:'hide',mac:x.mac})})]})}
+ rows('wt',st.waiting,function(x){var o=x.lost,back=o&&o.back?[btn(t('putback',o.who),function(){return run({action:'assign',mac:x.mac,id:o.id})})]:[];return back.concat([btn(t('allow'),function(){return ask(t('dname'),{value:x.name,ok:t('allow')}).then(function(v){if(v!=null)return run({action:'addalways',mac:x.mac,name:v})})}),
+  btn(t('assign'),function(){var l=st.codes.filter(function(c){return!c.paused}).map(function(c){return[c.id,c.name]});if(!l.length){err('nopeople');return}return ask(t('who'),{list:l}).then(function(v){if(v)return run({action:'assign',mac:x.mac,id:v})})}),btn(t('hide'),function(){return run({action:'hide',mac:x.mac})})])},function(x,g){var o=x.lost;if(o)g.appendChild(el('div','tip',(o.who?t('waswith',o.who)+' ':'')+t('why_'+o.why,o.by||'')+' '+ago(o.t,st.now)));if(/^.[26ae]/.test(x.mac))g.appendChild(el('div','mute',t('private')))})}
 /* live usage: speed is the difference between two readings */
 var useon=false,prev=null,last=null,ut;
 function useloop(){clearTimeout(ut);if(!useon)return;if(document.hidden||!st){ut=setTimeout(useloop,2000);return}
@@ -814,7 +847,7 @@ if (a == 'signout' || a == 'rename' || a == 'changecode') {
 	if (!id || !db.codes[id]) fail('signin');
 	if (db.codes[id].paused) fail('paused');
 	if (a == 'changecode') {
-		for (let m in g.bound(id)) if (m != mac) g.drop(m);
+		for (let m in g.bound(id)) if (m != mac) g.drop(m, 'newcode', db.devices[mac].name);
 		db.codes[id].code = g.newcode();
 		g.save();
 		let r = me();
@@ -822,7 +855,7 @@ if (a == 'signout' || a == 'rename' || a == 'changecode') {
 		reply(r);
 	}
 	if (!g.ismac(q.mac) || db.devices[q.mac]?.code != id) fail('bad');
-	if (a == 'signout') g.drop(q.mac);
+	if (a == 'signout') g.drop(q.mac, q.mac == mac ? 'self' : 'person', db.devices[mac].name);
 	else db.devices[q.mac].name = g.clean(q.name, 40);
 	g.save();
 	reply(me());
@@ -908,7 +941,11 @@ function overview() {
 		r.waiting = [];
 		let l = g.dhcp();
 		for (let m, x in l)
-			if (!db.always[m] && !db.devices[m] && !db.hidden[m] && !(db.guests[m]?.end > now)) push(r.waiting, { mac: m, ip: x.ip, name: x.host });
+			if (!db.always[m] && !db.devices[m] && !db.hidden[m] && !(db.guests[m]?.end > now)) {
+				let v = db.lost[m], e = db.guests[m];
+				if (e && !(v?.t >= e.end)) v = { why: 'guest', t: e.end };
+				push(r.waiting, { mac: m, ip: x.ip, name: v?.name || x.host, lost: v ? { ...v, back: !!db.codes[v.id] } : null });
+			}
 	}
 	return r;
 }
@@ -993,19 +1030,19 @@ case 'update': {
 case 'newcode': {
 	let c = person(q.id);
 	if (!c) fail('bad');
-	for (let m in g.bound(q.id)) g.drop(m);
+	for (let m in g.bound(q.id)) g.drop(m, 'newcode', user);
 	c.code = g.newcode();
 	finish({ created: { name: c.name, code: c.code, limit: c.limit } });
 }
 case 'delete':
 	if (!person(q.id)) fail('bad');
 	if (!owner && db.codes[q.id].by != user) fail('notyours');
-	for (let m in g.bound(q.id)) g.drop(m);
+	for (let m in g.bound(q.id)) g.drop(m, 'deleted', user);
 	delete db.codes[q.id];
 	finish();
 case 'kick':
 	if (!g.ismac(q.mac) || !person(db.devices[q.mac]?.code)) fail('bad');
-	g.drop(q.mac);
+	g.drop(q.mac, 'admin', user);
 	finish();
 }
 
@@ -1054,6 +1091,7 @@ case 'addalways': {
 	db.always[m] = g.clean(q.name, 40) || g.clean(g.dhcp()[m]?.host, 40) || m;
 	delete db.hidden[m];
 	g.drop(m);
+	delete db.lost[m];
 	g.endguest(m);
 	g.nftset('add', 'always', m);
 	finish();
