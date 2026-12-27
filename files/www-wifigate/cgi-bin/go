@@ -1,0 +1,2 @@
+#!/bin/sh
+printf 'Status: 302 Found\r\nLocation: http://10.11.12.1/\r\nCache-Control: no-store\r\nContent-Type: text/html\r\n\r\n<a href="http://10.11.12.1/">Wi-Fi sign in</a>\n'

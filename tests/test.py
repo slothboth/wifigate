@@ -1,0 +1,108 @@
+import subprocess,json,time,os
+env={k:v for k,v in os.environ.items() if 'proxy' not in k.lower()}
+def sh(ns,*a): return subprocess.run(['ip','netns','exec',ns,*a],capture_output=True,text=True,env=env)
+def web(ns,url='http://9.9.9.9/',f='%{http_code} %{redirect_url}'):
+    return sh(ns,'curl','-s','-m','4','-o','/dev/null','-w',f,url).stdout.strip()
+def api(ns,ck=None,**q):
+    a=['curl','-s','-m','20','-i','-H','Content-Type: application/json','-d',json.dumps(q)]
+    if ck:a+=['-b','wgs='+ck]
+    o=sh(ns,*a,'http://10.11.12.1/cgi-bin/api').stdout.replace('\r','')
+    h,_,b=o.partition('\n\n')
+    if 'HTTP/1.1 100' in h:h,_,b=b.partition('\n\n')
+    try:r=json.loads(b)
+    except Exception:r={'RAW':o}
+    for l in h.split('\n'):
+        if l.startswith('Set-Cookie: wgs='):r['ck']=l[16:80]
+    return r
+bad=0
+def ok(n,c,x=''):
+    global bad
+    print('ok  ' if c else 'FAIL',n,'' if c else x)
+    bad+=not c
+def online(ns):return web(ns,'http://9.9.9.9/generate_204').startswith('200')
+def nft(*a):return sh('R','nft',*a).stdout
+A,B,C=['02:00:00:00:00:0%d'%i for i in(1,2,3)]
+P='pass'
+r=sh('A','curl','-s','http://9.9.9.9/').stdout;ok('new device: web page shows sign-in','INTERNET' not in r and 'app.js' in r,r)
+r=web('A','http://9.9.9.9/generate_204');ok('phone captive check gets redirected',r.startswith('302'),r)
+r=web('A','http://9.9.9.9:443/');ok('new device: other ports blocked',r.startswith('000'),r)
+r=web('A','http://10.11.12.1/',"%{http_code}");ok('sign-in page opens',r=='200',r)
+r=web('A','http://10.11.12.1/admin/',"%{http_code}");ok('admin page opens',r=='200',r)
+r=web('A','http://10.11.12.1/admin');ok('admin without slash works',r[:3] in('200','301') or r.endswith('/admin/'),r)
+r=api('A',action='me');ok('me=new',r.get('state')=='new',r)
+ok('admin list needs login',api('A',action='list').get('error')=='signin')
+ok('wrong admin password',api('A',action='adminlogin',user='admin',**{P:'x'}).get('error')=='wrong')
+r=api('A',action='adminlogin',user='Admin',**{P:'ownerpass1'});O=r.get('ck');ok('owner login',bool(O),r)
+r=api('A',O,action='list');ok('owner list',r.get('owner') is True and len(r['waiting'])==3,r)
+r=api('A',O,action='create',name='علي',limit=2);ok('create',len(r.get('created',{}).get('code',''))==8,r);code=r['created']['code'];cid=r['codes'][0]['id']
+ok('duplicate code refused',api('A',O,action='create',name='x',limit=1,code=code).get('error')=='codeused')
+ar=''.join(chr(0x660+int(d)) for d in code)
+r=api('A',action='login',code=' '+ar[:4]+' '+ar[4:]);ok('login with Arabic digits',r.get('state')=='online' and r['name']=='علي' and r['devices'][0]['name']=='iPhone',r)
+ok('A has internet',online('A'));ok('A other ports work',web('A','http://9.9.9.9:443/').startswith('200'));ok('B still blocked',not online('B'))
+api('B',action='login',code=code);ok('B has internet',online('B'))
+r=api('C',action='login',code=code);ok('C refused: full',r.get('state')=='full',r);ok('C no internet',not online('C'))
+time.sleep(6);ok('C still out after background check',not online('C'))
+r=api('C',action='signout',mac=A);ok('C signs out A and gets in',r.get('state')=='online',r);ok('C online',online('C'));ok('A cut off',not online('A'));ok('A must enter code again',api('A',action='me')['state']=='new')
+ok('A cannot touch others',api('A',action='signout',mac=B).get('error')=='signin')
+nft('delete','element','inet','wifigate','seen','{ '+B+' }')
+r=api('A',action='login',code=code);ok('A takes the idle place of B',r.get('state')=='online',r);ok('B out',not online('B'))
+api('A',action='signout',mac=A)
+online('B');time.sleep(6);ok('B back without typing when a place is free',online('B'))
+r=api('B',action='rename',mac=B,name='<b>لابتوب</b>');ok('rename',any(d['name']=='<b>لابتوب</b>' for d in r['devices']),r)
+r=api('B',action='changecode');new=r.get('newcode');ok('change code',new and new!=code,r);ok('C kicked by change',not online('C'));ok('old code dead',api('C',action='login',code=code).get('error')=='wrong')
+sh('R','wifigate','start','br-lan');online('B');time.sleep(6);ok('B back after router restart',online('B'))
+r=api('A',O,action='addadmin',user='sara',max=2,**{P:'firstpass'});ok('add sub-admin',r.get('admins',[{}])[0].get('user')=='sara',r)
+S=api('D',action='adminlogin',user='sara',**{P:'firstpass'}).get('ck');ok('sub must change password',api('D',S,action='create',name='z',limit=1).get('error')=='mustchange')
+ok('sub changes password',api('D',S,action='chpass',old='firstpass',**{P:'sarasecret'}).get('ok'))
+r=api('D',S,action='list');ok('sub sees only own',r.get('codes')==[] and 'admins' not in r,r)
+ok('sub limit capped',api('D',S,action='create',name='z',limit=3).get('error')=='limit')
+r=api('D',S,action='create',name='Zed',limit=2);ok('sub creates',r.get('created'),r)
+for q in(dict(action='delete',id=cid),dict(action='update',id=cid,limit=1),dict(action='newcode',id=cid),dict(action='kick',mac=B)):ok('sub cannot '+q['action']+' others',api('D',S,**q).get('error')=='bad')
+for q in({'action':'addadmin','user':'evil','max':9,P:'12345678'},dict(action='addalways',mac=A,name='a'),dict(action='deladmin',user='sara')):ok('sub cannot '+q['action'],api('D',S,**q).get('error')=='denied')
+r=api('A',O,action='list');ok('owner sees who made it',any(c['by']=='sara' for c in r['codes']),r)
+api('A',O,action='setadmin',user='sara',paused=True);ok('paused sub is out',api('D',S,action='list').get('error')=='signin' and api('D',action='adminlogin',user='sara',**{P:'sarasecret'}).get('error')=='wrong')
+api('A',O,action='update',id=cid,paused=True);ok('pausing cuts B',not online('B'));ok('B told paused',api('B',action='me')['state']=='paused')
+api('A',O,action='update',id=cid,paused=False);online('B');time.sleep(6);ok('resume',online('B'))
+api('C',action='login',code=new);ok('two on',online('B') and online('C'));api('A',O,action='update',id=cid,limit=1);ok('lower limit cuts one',online('B')!=online('C'))
+api('A',O,action='addalways',mac='02-00-00-00-00-04',name='TV');ok('always allowed',online('D'));api('A',O,action='delalways',mac='02:00:00:00:00:04');ok('always removed',not online('D'))
+api('A',O,action='update',id=cid,limit=3);r=api('A',O,action='assign',mac='02:00:00:00:00:04',id=cid);ok('give device to person',online('D') and any(d['mac'].endswith('04') for c in r['codes'] for d in c['devices']),r)
+r=api('A',O,action='kick',mac='02:00:00:00:00:04');ok('taken away again',not online('D') and any(w['mac'].endswith('04') for w in r['waiting']),r)
+r=api('A',O,action='hide',mac='02:00:00:00:00:04');ok('hide',not any(w['mac'].endswith('04') for w in r['waiting']) and r['hidden']==1,r);r=api('A',O,action='unhide');ok('show hidden',r['hidden']==0 and any(w['mac'].endswith('04') for w in r['waiting']),r)
+w=lambda:[x['mac'][-2:] for x in api('A',O,action='requests').get('requests',[])]
+api('D',action='me');r=api('D',action='ask',name='Omar');ok('ask for a code',r.get('ask')=='waiting' and w()==['04'],r);ok('asking gives no internet',not online('D'))
+ok('ask needs no login but approve does',api('D',action='approve',mac='02:00:00:00:00:04',name='x',limit=1).get('error')=='signin')
+r=api('A',O,action='approve',mac='02:00:00:00:00:04',name='Omar K',limit=1);ok('approve',any(c['name']=='Omar K' for c in r.get('codes',[])) and r['requests']==[],r)
+r=api('D',action='me');ok('person sees code and is online',len(r.get('fresh') or '')==8 and r['state']=='online' and online('D'),r);oc=r['fresh']
+ok('answered twice refused',api('A',O,action='approve',mac='02:00:00:00:00:04',name='x',limit=1).get('error')=='gone')
+r=api('D',action='saved');ok('code hidden after saving',not r.get('fresh') and r['state']=='online',r)
+oid=[c['id'] for c in api('A',O,action='list')['codes'] if c['name']=='Omar K'][0];api('A',O,action='delete',id=oid);ok('omar removed',not online('D'))
+api('D',action='ask',name='Omar');r=api('A',O,action='refuse',mac='02:00:00:00:00:04');ok('refuse',r.get('requests')==[] and api('D',action='me').get('ask')=='refused',r);ok('refused cannot ask again',api('D',action='ask',name='z').get('ask')=='refused' and w()==[])
+ok('refused person can still use a real code',api('D',action='login',code=new).get('state') in('online','full'));api('D',action='signout',mac='02:00:00:00:00:04')
+G=lambda **k:api('A',O,action='guestset',**{**dict(on=True,minutes=30,wait=24,max=1),**k})
+r=api('D',action='me');ok('refused person gets no guest offer',not r.get('guest'),r)
+sh('R','sh','-c','echo {} > /tmp/wifigate/requests.json');r=G();ok('guest settings',r['guestset']['max']==1,r);ok('bad guest settings refused',G(minutes=1).get('error')=='gnum')
+r=api('D',action='me');ok('guest offered',r.get('guest')=='yes' and r['minutes']==30,r);ok('offer alone gives nothing',not online('D'))
+r=api('D',action='guest');ok('guest starts',r['state']=='guest' and 1790<r['left']<=1800 and online('D'),r)
+api('B',action='signout',mac=B);r=api('B',action='me');ok('guest places limit',r.get('guest')=='full' and api('B',action='guest')['state']=='new' and not online('B'),r)
+r=api('A',O,action='list');ok('admin sees guest',[x['mac'][-2:] for x in r['guests']]==['04'] and not any(w['mac'].endswith('04') for w in r['waiting']),r)
+sh('R','wifigate','start','br-lan');ok('guest survives restart',online('D'))
+r=api('A',O,action='endguest',mac='02:00:00:00:00:04');ok('end guest',not online('D') and r['guests']==[],r)
+r=api('D',action='guest');ok('no second visit',r['state']=='new' and r['guest']=='used' and not online('D'),r)
+sh('R','sh','-c','''sed -i 's/"guests": {[^}]*{[^}]*} }/"guests": { }/' /etc/wifigate/data.json''');r=api('D',action='guest');ok('new visit',r['state']=='guest',r)
+sh('R','sh','-c','nft delete element inet wifigate guests "{ 02:00:00:00:00:04 }"; nft add element inet wifigate guests "{ 02:00:00:00:00:04 timeout 2s }"');a1=online('D');time.sleep(3.5);ok('time runs out by itself',a1 and not online('D'))
+r=api('A',O,action='approve',mac='02:00:00:00:00:04',name='Was guest',limit=1);ok('guest becomes person',any(c['name']=='Was guest' for c in r.get('codes',[])) and r['guests']==[] and online('D'),r);ok('their page shows the code',api('D',action='me').get('fresh'))
+gid=[c['id'] for c in r['codes'] if c['name']=='Was guest'][0];api('A',O,action='delete',id=gid);G(on=False);ok('guests off',not api('D',action='me').get('guest') and not api('C',action='me').get('guest') and api('C',action='guest').get('state')!='guest')
+api('A',O,action='delete',id=cid);ok('delete cuts all',not online('B') and not online('C'))
+for i in range(10):api('C',action='login',code='nope%d'%i)
+ok('guessing locked',api('C',action='login',code='nope').get('error')=='wait');ok('others not locked',api('B',action='login',code='nope').get('error')=='wrong')
+for i in range(5):api('C',action='adminlogin',user='admin',**{P:'bad%d'%i})
+ok('admin login locked',api('D',action='adminlogin',user='admin',**{P:'ownerpass1'}).get('error')=='wait')
+ok('open owner session survives lock',api('A',O,action='list').get('owner') is True)
+for b in('','[]','{"action":["x"]}','{"action":"login","code":{"a":1}}','{"action":"login"','{"action":"create","name":[1],"limit":"abc"}'):
+    o=sh('A','curl','-s','-m','9','-H','Content-Type: application/json','-b','wgs='+O,'-d',b,'http://10.11.12.1/cgi-bin/api').stdout
+    ok('bad input '+b,'"error"' in o,o)
+r=api('A',O,action='create',name='race',limit=1);rc=r['created']['code']
+ps=[subprocess.Popen(['ip','netns','exec',n,'curl','-s','-H','Content-Type: application/json','-d',json.dumps(dict(action='login',code=rc)),'http://10.11.12.1/cgi-bin/api'],env=env,stdout=subprocess.DEVNULL) for n in 'ABD']
+[p.wait() for p in ps];n=sum(map(online,'ABD'));ok('race keeps limit',n==1,n)
+sh('R','wifigate','stop');ok('turning it off opens the internet',online('C') and online('A'))
+print('failures:',bad)

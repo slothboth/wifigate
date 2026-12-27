@@ -1,0 +1,35 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js"></script></head><body><main>
+<header><strong data-t="title"></strong><button class="link" id="lang" type="button"></button></header>
+<div id="gi" class="card made" hidden><strong data-t="gon"></strong><p id="gl"></p><button type="button" class="main" id="gc" data-t="cont"></button></div>
+<form id="f" hidden><h1 data-t="title"></h1><p data-t="enter"></p><label for="c" data-t="code"></label><input id="c" class="code" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="text" maxlength="40"><button class="main" data-t="go"></button></form>
+<form id="rq" class="card" hidden><strong data-t="askh"></strong><p class="mute" data-t="askp"></p><label for="yn" data-t="yname"></label><input id="yn" maxlength="60" autocomplete="name"><button class="main" data-t="askb"></button></form>
+<div id="gb" class="card" hidden><strong data-t="gh"></strong><p id="gp" class="mute"></p><button type="button" class="main" id="gg" data-t="gb"></button></div>
+<p id="rw" class="tip" role="status" hidden></p>
+<section id="fr" hidden><h1 id="frh"></h1><div class="card made"><div class="big" id="frc"></div><div id="frb"></div></div><p data-t="freshp"></p><button type="button" class="main" id="frs" data-t="savedb"></button></section>
+<p class="err" id="e" role="alert"></p>
+<section id="s" hidden><h1 id="h"></h1><p id="n" class="mute"></p><button type="button" class="main" id="go2" data-t="cont" hidden></button><div id="nc" class="card made" hidden><div data-t="newis"></div><div class="big" id="ncv"></div></div><div id="tip" class="tip" data-t="tip" hidden></div><div id="ds" hidden><h2 data-t="yours"></h2><div class="card" id="d"></div><div id="x"></div></div></section>
+</main><script>
+var st;
+/* the sign-in window of iPhones rechecks the internet only when a new page opens */
+var ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1),popup=ios&&!/Safari\//.test(navigator.userAgent);
+function leave(){location.href=ios?'http://captive.apple.com/hotspot-detect.html':'http://connectivitycheck.gstatic.com/generate_204'}
+function err(k){$('e').textContent=k?t(k):''}
+function show(r){if(r.error){err(r.error);if(r.error=='signin'){st={state:'new'};draw()}return}err('');st=r;draw()}
+function run(o){return api(o).then(show)}
+function draw(){if(!st)return;var s=st.state,l=st.devices||[];var open=s=='new'||s=='guest';$('gi').hidden=s!='guest';if(s=='guest'){$('gl').textContent=t('gleft',dur(st.left));$('gc').hidden=!popup}$('gb').hidden=s!='new'||!st.guest;if(st.guest){$('gp').textContent=st.guest=='yes'?t('gp',dur(st.minutes*60)):st.guest=='used'?t('gused',dur(st.again)):t('gfull');$('gg').hidden=st.guest!='yes'}$('f').hidden=!(open||s=='unknown'||s=='paused');$('s').hidden=!$('f').hidden||!!st.fresh;$('rq').hidden=!open||!!st.ask;$('rw').hidden=!open||!st.ask;if(st.ask)$('rw').textContent=t(st.ask=='refused'?'refused':'waitingp');$('fr').hidden=!st.fresh;poll();if(st.fresh){$('frh').textContent=t('freshh',st.name);$('frc').textContent=st.fresh;$('frb').textContent='';$('frb').appendChild(btn(t('copy'),function(){copyfrom($('frc'),this)}));return}
+ if(s=='unknown'||s=='paused')err(s);$('go2').hidden=!popup||s=='new'||s=='full'||s=='unknown'||s=='paused';$('nc').hidden=!st.newcode;$('ncv').textContent=st.newcode||'';$('tip').hidden=!st.tip;$('ds').hidden=!l.length;
+ if(s=='always'){$('h').textContent=t('always');$('n').textContent='';return}if(s!='online'&&s!='full')return;
+ var used=l.filter(function(d){return d.place}).length;$('h').textContent=s=='online'?t('hello',st.name):t('full',st.limit);$('n').textContent=s=='online'?t('count',used,st.limit):t('fullhelp');
+ var box=$('d');box.textContent='';var now=Math.max.apply(0,l.map(function(d){return d.last}));
+ var was=s;l.forEach(function(d){var r=el('div','dev row'),g=el('div','grow');g.appendChild(el('strong','',d.name||t('device')));if(d.self)g.appendChild(document.createTextNode(' ('+t('self')+')'));
+  g.appendChild(el('div',d.online?'on':'mute',d.online?t('online'):d.place?t('idle'):t('idle')+', '+ago(d.last,st.now||now)));g.appendChild(addr(d));r.appendChild(g);
+  r.appendChild(btn(t('rename'),function(){return ask(t('newname'),{value:d.name}).then(function(n){if(n!=null)return run({action:'rename',mac:d.mac,name:n})})}));
+  r.appendChild(btn(d.place?t('signout'):t('remove'),function(){return run({action:'signout',mac:d.mac}).then(function(){if(popup&&was=='full'&&st&&st.state=='online')setTimeout(leave,1200)})},'bad'));box.appendChild(r)});
+ $('x').textContent='';$('x').appendChild(btn(t('change'),function(){return ask(t('changeask')).then(function(y){if(y)return run({action:'changecode'})})}))}
+$('f').onsubmit=function(ev){ev.preventDefault();var b=this.querySelector('.main');b.disabled=true;run({action:'login',code:$('c').value}).then(function(){b.disabled=false;if(popup&&st&&st.state=='online')setTimeout(leave,1200)})};$('go2').onclick=leave;
+var timer;function poll(){clearTimeout(timer);var w=st&&(st.state=='new'||st.state=='guest')&&st.ask=='waiting';if(w||st&&st.state=='guest')timer=setTimeout(function(){api({action:'me'}).then(function(r){if(r.error)poll();else show(r)})},w?5000:30000)}
+$('gg').onclick=function(){var b=this;b.disabled=true;run({action:'guest'}).then(function(){b.disabled=false;if(popup&&st&&st.state=='guest')setTimeout(leave,1500)})};$('gc').onclick=leave;
+$('rq').onsubmit=function(ev){ev.preventDefault();var b=this.querySelector('.main');b.disabled=true;run({action:'ask',name:$('yn').value}).then(function(){b.disabled=false})};
+$('frs').onclick=function(){run({action:'saved'}).then(function(){if(popup&&st&&st.state=='online')leave()})};
+function boot(){run({action:'me'})}
+</script></body></html>

@@ -1,0 +1,301 @@
+// WiFi Gate: shared logic for the portal API and the background service
+import * as fs from 'fs';
+
+const CONF = getenv('WG_CONF') || '/etc/wifigate';
+const RUN = getenv('WG_RUN') || '/tmp/wifigate';
+const LEASES = getenv('WG_LEASES') || '/tmp/dhcp.leases';
+const ARP = '/proc/net/arp';
+const MACRE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
+const DAY = 86400;
+const IDLE_MIN = 10;
+
+let lockfh;
+let db;
+
+function sh(cmd) {
+	let p = fs.popen(cmd + ' 2>/dev/null', 'r');
+	if (!p) return '';
+	let out = p.read('all');
+	p.close();
+	return out || '';
+}
+
+function readjson(path, def) {
+	let s = fs.readfile(path);
+	if (!s) return def;
+	try { return json(s); } catch (e) { return def; }
+}
+
+function writejson(path, val) {
+	let tmp = path + '.new';
+	if (fs.writefile(tmp, sprintf('%J', val)) == null) return false;
+	fs.chmod(tmp, 0600);
+	return fs.rename(tmp, path);
+}
+
+function init() {
+	fs.mkdir(CONF, 0700);
+	fs.mkdir(RUN, 0700);
+	lockfh = fs.open(RUN + '/lock', 'w', 0600);
+	lockfh.lock('x');
+	db = readjson(CONF + '/data.json', null);
+	if (type(db) != 'object') {
+		// never overwrite a damaged file silently
+		if (fs.stat(CONF + '/data.json')?.size)
+			fs.rename(CONF + '/data.json', CONF + '/data.broken');
+		db = readjson(CONF + '/data.bak', null);
+	}
+	if (type(db) != 'object') db = {};
+	db.codes ??= {};
+	db.devices ??= {};
+	db.always ??= {};
+	db.admins ??= {};
+	db.hidden ??= {};
+	db.guests ??= {};    // mac -> { t: started, end: stops }
+	db.guestset ??= { on: true, minutes: 30, wait: 24, max: 5 };
+	return db;
+}
+
+function save() {
+	let cur = fs.readfile(CONF + '/data.json');
+	if (cur) { fs.writefile(CONF + '/data.bak', cur); fs.chmod(CONF + '/data.bak', 0600); }
+	return writejson(CONF + '/data.json', db);
+}
+
+function done() { lockfh?.lock('u'); lockfh?.close(); lockfh = null; }
+
+function ismac(m) { return type(m) == 'string' && match(m, MACRE) != null; }
+
+// ---------- firewall ----------
+
+function members(set) {
+	let r = {};
+	for (let m in match(sh('nft list set inet wifigate ' + set), /([0-9a-f]{2}:){5}[0-9a-f]{2}/g) || [])
+		r[m[0]] = true;
+	return r;
+}
+
+function nftset(op, set, mac) {
+	if (!ismac(mac)) return false;
+	return system(sprintf('nft %s element inet wifigate %s "{ %s }" 2>/dev/null', op, set, mac)) == 0;
+}
+
+// Close connections a removed device still has open
+function cut(mac) {
+	nftset('delete', 'allowed', mac);
+	nftset('delete', 'seen', mac);
+}
+
+function ruleset(dev, port, vip) {
+	let always = keys(db.always), now = time(), guests = [];
+	for (let m, v in db.guests) {
+		// the clock can be wrong just after a power cut, so never give more than a full visit
+		let left = min(v.end - now, db.guestset.minutes * 60);
+		if (ismac(m) && left > 0) push(guests, m + ' timeout ' + left + 's');
+	}
+	return 'table inet wifigate\ndelete table inet wifigate\ntable inet wifigate {\n' +
+		' set always { type ether_addr; ' + (length(always) ? 'elements = { ' + join(', ', always) + ' }; ' : '') + '}\n' +
+		' set allowed { type ether_addr; }\n' +
+		' set guests { type ether_addr; flags timeout; ' + (length(guests) ? 'elements = { ' + join(', ', guests) + ' }; ' : '') + '}\n' +
+		' set seen { type ether_addr; flags dynamic,timeout; size 4096; timeout ' + IDLE_MIN + 'm; }\n' +
+		' set knock { type ether_addr; flags dynamic,timeout; size 4096; timeout 20s; }\n' +
+		' chain gate_portal {\n  type nat hook prerouting priority dstnat - 10; policy accept;\n' +
+		'  iifname != "' + dev + '" return\n' +
+		'  ip daddr ' + vip + ' tcp dport 80 redirect to :' + port + '\n' +
+		'  ether saddr @always return\n  ether saddr @allowed return\n  ether saddr @guests return\n' +
+		'  fib daddr type local return\n' +
+		'  tcp dport 80 update @knock { ether saddr } redirect to :' + port + '\n }\n' +
+		' chain gate_forward {\n  type filter hook forward priority filter - 10; policy accept;\n' +
+		'  iifname != "' + dev + '" accept\n' +
+		'  ether saddr @always accept\n' +
+		'  ether saddr @guests accept\n' +
+		'  ether saddr @allowed update @seen { ether saddr } accept\n' +
+		'  update @knock { ether saddr }\n' +
+		'  meta l4proto tcp reject with tcp reset\n  reject\n }\n}\n';
+}
+
+// ---------- guests ----------
+
+function endguest(mac) {
+	nftset('delete', 'guests', mac);
+	let v = db.guests[mac], now = time();
+	if (v && v.end > now) v.end = now;
+}
+
+function startguest(mac) {
+	let now = time(), secs = db.guestset.minutes * 60;
+	for (let m, v in db.guests) if (v.end < now && v.t + db.guestset.wait * 3600 < now) delete db.guests[m];
+	db.guests[mac] = { t: now, end: now + secs };
+	return system(sprintf('nft add element inet wifigate guests "{ %s timeout %ds }" 2>/dev/null', mac, secs)) == 0;
+}
+
+// ---------- devices and codes ----------
+
+function lastseen() { return readjson(RUN + '/last.json', {}); }
+
+function dhcp() {
+	let r = {};
+	for (let l in split(fs.readfile(LEASES) || '', '\n')) {
+		let f = split(l, ' ');
+		if (length(f) >= 4 && ismac(f[1])) r[f[1]] = { ip: f[2], host: f[3] == '*' ? '' : f[3] };
+	}
+	return r;
+}
+
+// Current address of each device: live table first, then what DHCP gave out
+function addresses() {
+	let r = {}, l = dhcp();
+	for (let m in l) r[m] = l[m].ip;
+	for (let line in split(fs.readfile(ARP) || '', '\n')) {
+		let f = split(trim(line), /[ \t]+/);
+		if (ismac(f[3]) && f[2] != '0x0' && !(r[f[3]] && l[f[3]])) r[f[3]] = f[0];
+	}
+	return r;
+}
+
+function mac_of(ip) {
+	for (let l in split(fs.readfile(ARP) || '', '\n')) {
+		let f = split(trim(l), /[ \t]+/);
+		if (f[0] == ip && ismac(f[3]) && f[3] != '00:00:00:00:00:00') return f[3];
+	}
+	return null;
+}
+
+function clean(s, max) {
+	s = trim(replace(type(s) == 'string' ? s : '', /[[:cntrl:]]/g, ' '));
+	// cut on a character boundary, not in the middle of an Arabic letter
+	if (length(s) > max) {
+		s = substr(s, 0, max);
+		while (length(s) && (ord(s, length(s) - 1) & 0xC0) == 0x80) s = substr(s, 0, length(s) - 1);
+		if (length(s) && ord(s, length(s) - 1) >= 0xC0) s = substr(s, 0, length(s) - 1);
+	}
+	return s;
+}
+
+function normcode(s) {
+	s = type(s) == 'string' ? s : '';
+	for (let i = 0; i < 10; i++) {
+		s = replace(s, chr(0xD9, 0xA0 + i), '' + i);  // Arabic digits
+		s = replace(s, chr(0xDB, 0xB0 + i), '' + i);  // Persian digits
+	}
+	return lc(replace(s, /[^A-Za-z0-9]/g, ''));
+}
+
+function random_bytes(n) {
+	let f = fs.open('/dev/urandom', 'r'), s = f.read(n);
+	f.close();
+	return s;
+}
+
+function hex(s) {
+	let r = '';
+	for (let i = 0; i < length(s); i++) r += sprintf('%02x', ord(s, i));
+	return r;
+}
+
+function newcode() {
+	while (true) {
+		let b = random_bytes(16), c = '';
+		for (let i = 0; i < 16 && length(c) < 8; i++)
+			if (ord(b, i) < 250) c += ord(b, i) % 10;
+		if (length(c) == 8 && !length(filter(values(db.codes), x => x.code == c))) return c;
+	}
+}
+
+function find_code(code) {
+	for (let id, c in db.codes) if (c.code == code) return id;
+	return null;
+}
+
+function bound(id) { return filter(keys(db.devices), m => db.devices[m].code == id); }
+
+function drop(mac) { cut(mac); delete db.devices[mac]; }
+
+// Give a device a place. Idle devices lose theirs only when somebody needs it.
+function admit(mac) {
+	let d = db.devices[mac], c = d ? db.codes[d.code] : null;
+	if (!c || c.paused) return false;
+	let allowed = members('allowed');
+	if (allowed[mac]) return true;
+	let mine = filter(bound(d.code), m => allowed[m]);
+	if (length(mine) >= c.limit) {
+		let seen = members('seen'), last = lastseen();
+		let idle = sort(filter(mine, m => !seen[m]), (a, b) => (last[a] || 0) - (last[b] || 0));
+		while (length(mine) >= c.limit && length(idle)) {
+			let gone = shift(idle);
+			cut(gone);
+			mine = filter(mine, m => m != gone);
+		}
+		if (length(mine) >= c.limit) return false;
+	}
+	nftset('add', 'seen', mac);
+	return nftset('add', 'allowed', mac);
+}
+
+// After a limit is lowered or a code is paused
+function enforce(id) {
+	let c = db.codes[id], allowed = members('allowed'), seen = members('seen'), last = lastseen();
+	let mine = sort(filter(bound(id), m => allowed[m]),
+		(a, b) => (seen[a] ? 1 : 0) - (seen[b] ? 1 : 0) || (last[a] || 0) - (last[b] || 0));
+	let keep = (!c || c.paused) ? 0 : c.limit;
+	while (length(mine) > keep) cut(shift(mine));
+}
+
+function bind(mac, id) {
+	let old = db.devices[mac];
+	if (old?.code != id) {
+		cut(mac);
+		endguest(mac);
+		let c = db.codes[id], now = time();
+		db.devices[mac] = { code: id, name: old?.name || clean(dhcp()[mac]?.host, 40), added: now, last: now };
+		c.joins = filter(c.joins || [], t => t > now - 30 * DAY);
+		push(c.joins, now);
+		if (length(c.joins) > 20) shift(c.joins);
+		// keep the remembered list short
+		let last = lastseen(), max = c.limit * 3 > 10 ? c.limit * 3 : 10;
+		let list = sort(filter(bound(id), m => m != mac),
+			(a, b) => (last[a] || db.devices[a].last) - (last[b] || db.devices[b].last));
+		while (length(list) >= max) drop(shift(list));
+	}
+}
+
+function devlist(id, self) {
+	let allowed = members('allowed'), seen = members('seen'), last = lastseen(), ips = addresses(), r = [];
+	for (let m in bound(id)) {
+		let d = db.devices[m];
+		push(r, { mac: m, ip: ips[m], name: d.name, self: m == self, place: !!allowed[m], online: !!(allowed[m] && seen[m]),
+			last: last[m] || d.last });
+	}
+	return sort(r, (a, b) => (b.self - a.self) || (b.online - a.online) || (b.last - a.last));
+}
+
+// ---------- passwords ----------
+
+function hash(salt, pw) {
+	let f = RUN + '/h' + hex(random_bytes(8));
+	let p = fs.popen('sha256sum > ' + f, 'w');
+	p.write(salt + pw);
+	p.close();
+	let r = substr(fs.readfile(f) || '', 0, 64);
+	fs.unlink(f);
+	return length(r) == 64 ? r : null;
+}
+
+function setpw(user, pw, must) {
+	let salt = hex(random_bytes(16)), h = hash(salt, pw);
+	if (!h) return false;
+	db.admins[user] ??= { role: 'sub', max: 3 };
+	db.admins[user].salt = salt;
+	db.admins[user].hash = h;
+	db.admins[user].must = !!must;
+	return true;
+}
+
+function checkpw(user, pw) {
+	let a = db.admins[user];
+	return !!(a?.hash && hash(a.salt, pw) == a.hash);
+}
+
+export { CONF, RUN, DAY, init, save, done, readjson, writejson, sh, ismac, members, nftset, cut, ruleset, startguest, endguest,
+	lastseen, dhcp, addresses, mac_of, clean, normcode, random_bytes, hex, newcode, find_code, bound, drop, admit,
+	enforce, bind, devlist, setpw, checkpw };

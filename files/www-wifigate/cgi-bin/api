@@ -1,0 +1,371 @@
+#!/usr/bin/env ucode
+import * as fs from 'fs';
+import * as g from '/usr/share/wifigate/lib.uc';
+
+const WEEK = 7 * g.DAY;
+let setcookie = '';
+
+function reply(o) {
+	g.done();
+	print('Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n' +
+		setcookie + '\r\n' + sprintf('%J', o));
+	exit(0);
+}
+function fail(code) { reply({ error: code }); }
+
+if (getenv('REQUEST_METHOD') != 'POST' || index(getenv('CONTENT_TYPE') || '', 'application/json') != 0) {
+	print('Status: 400 Bad Request\r\nContent-Type: text/plain\r\n\r\nbad request');
+	exit(0);
+}
+let len = int(getenv('CONTENT_LENGTH') || 0);
+let q = null;
+if (len > 0 && len <= 4096) try { q = json(fs.stdin.read(len)); } catch (e) {}
+
+let db = g.init();
+if (type(q) != 'object') fail('bad');
+let mac = g.mac_of(getenv('REMOTE_ADDR'));
+let now = time();
+
+// ---------- limit wrong guesses ----------
+function tries(key, max, secs) {
+	let f = g.readjson(g.RUN + '/fails.json', {});
+	for (let k, v in f) if (v.t < now - secs) delete f[k];
+	return { blocked: (f[key]?.n || 0) >= max,
+		bad: () => { f[key] = { n: (f[key]?.n || 0) + 1, t: now }; g.writejson(g.RUN + '/fails.json', f); },
+		good: () => { delete f[key]; g.writejson(g.RUN + '/fails.json', f); } };
+}
+function str(s, max) { return type(s) == 'string' && length(s) <= max ? s : ''; }
+
+// ---------- people asking for a code ----------
+// kept in memory only: mac -> { name, t, seen, id (once approved), no (refused at) }
+let reqs = g.readjson(g.RUN + '/requests.json', {});
+for (let m, r in reqs)
+	if (r.no ? r.no < now - 3600 : r.id ? !db.codes[r.id] || r.t < now - g.DAY : r.seen < now - 900) delete reqs[m];
+function putreqs() { g.writejson(g.RUN + '/requests.json', reqs); }
+
+// ---------- people ----------
+function me() {
+	if (!mac) return { state: 'unknown' };
+	if (db.always[mac]) return { state: 'always' };
+	let d = db.devices[mac], c = d ? db.codes[d.code] : null;
+	if (!c) {
+		let r = reqs[mac];
+		if (r && !r.no && !r.id && r.seen < now - 20) { r.seen = now; putreqs(); }
+		let o = { state: 'new', ask: !r || r.id ? null : r.no ? 'refused' : 'waiting' }, s = db.guestset, v = db.guests[mac];
+		if (v && v.end > now) { o.state = 'guest'; o.left = v.end - now; }
+		else if (s.on && o.ask != 'refused') {
+			o.minutes = s.minutes;
+			let again = v ? v.t + s.wait * 3600 - now : 0;
+			o.guest = again > 0 ? 'used' : length(filter(values(db.guests), x => x.end > now)) >= s.max ? 'full' : 'yes';
+			if (again > 0) o.again = again;
+		}
+		return o;
+	}
+	if (c.paused) return { state: 'paused', name: c.name };
+	let ok = g.admit(mac);
+	return { fresh: reqs[mac]?.id == d.code ? c.code : null, state: ok ? 'online' : 'full', name: c.name, limit: c.limit, devices: g.devlist(d.code, mac),
+		tip: length(filter(c.joins || [], t => t > now - 30 * g.DAY)) > c.limit + 2 };
+}
+
+let a = str(q.action, 20);
+
+if (a == 'me') reply(me());
+
+if (a == 'login') {
+	if (!mac) fail('unknown');
+	let t = tries('c' + mac, 10, 600);
+	if (t.blocked) fail('wait');
+	let id = g.find_code(g.normcode(str(q.code, 100)));
+	if (!id) { t.bad(); fail('wrong'); }
+	t.good();
+	if (db.codes[id].paused) fail('paused');
+	g.bind(mac, id);
+	g.save();
+	reply(me());
+}
+
+if (a == 'ask') {
+	let m = me();
+	if (m.state != 'new' && m.state != 'guest') reply(m);
+	if (m.ask) reply(m);
+	if (length(reqs) >= 100) fail('wait');
+	reqs[mac] = { name: g.clean(str(q.name, 200), 60), t: now, seen: now };
+	putreqs();
+	reply(me());
+}
+if (a == 'guest') {
+	let m = me();
+	if (m.state == 'new' && m.guest == 'yes') {
+		if (!g.startguest(mac)) fail('bad');
+		g.save();
+		m = me();
+	}
+	reply(m);
+}
+if (a == 'saved') {
+	if (mac && reqs[mac]?.id) { delete reqs[mac]; putreqs(); }
+	reply(me());
+}
+
+if (a == 'signout' || a == 'rename' || a == 'changecode') {
+	let id = mac ? db.devices[mac]?.code : null;
+	if (!id || !db.codes[id]) fail('signin');
+	if (db.codes[id].paused) fail('paused');
+	if (a == 'changecode') {
+		for (let m in g.bound(id)) if (m != mac) g.drop(m);
+		db.codes[id].code = g.newcode();
+		g.save();
+		let r = me();
+		r.newcode = db.codes[id].code;
+		reply(r);
+	}
+	if (!g.ismac(q.mac) || db.devices[q.mac]?.code != id) fail('bad');
+	if (a == 'signout') g.drop(q.mac);
+	else db.devices[q.mac].name = g.clean(q.name, 40);
+	g.save();
+	reply(me());
+}
+
+// ---------- admins ----------
+let sessions = g.readjson(g.RUN + '/sessions.json', {});
+let token = match(getenv('HTTP_COOKIE') || '', /wgs=([0-9a-f]{64})/)?.[1];
+
+function putsessions() { g.writejson(g.RUN + '/sessions.json', sessions); }
+function endsessions(user, except) {
+	for (let k, v in sessions) if (v.user == user && k != except) delete sessions[k];
+	putsessions();
+}
+
+if (a == 'adminlogin') {
+	let user = lc(str(q.user, 30));
+	let t = tries('a' + user, 5, 900), t2 = tries('m' + mac, 15, 900);
+	if (t.blocked || t2.blocked) fail('wait');
+	if (!g.checkpw(user, str(q.pass, 100)) || db.admins[user].paused) {
+		t.bad();
+		tries('m' + mac, 15, 900).bad();
+		fail('wrong');
+	}
+	t.good();
+	for (let k, v in sessions) if (v.exp < now) delete sessions[k];
+	token = g.hex(g.random_bytes(32));
+	sessions[token] = { user: user, exp: now + WEEK };
+	putsessions();
+	setcookie = 'Set-Cookie: wgs=' + token + '; Path=/; Max-Age=' + WEEK + '; HttpOnly; SameSite=Strict\r\n';
+	reply({ ok: true });
+}
+
+let s = token ? sessions[token] : null;
+let user = s && s.exp > now ? s.user : null;
+let adm = user ? db.admins[user] : null;
+if (!adm || adm.paused) fail('signin');
+let owner = adm.role == 'owner';
+
+if (a == 'adminlogout') { delete sessions[token]; putsessions(); reply({ ok: true }); }
+if (a == 'chpass') {
+	let t = tries('a' + user, 5, 900);
+	if (t.blocked) fail('wait');
+	if (!g.checkpw(user, str(q.old, 100))) { t.bad(); fail('wrong'); }
+	if (length(str(q.pass, 100)) < 8) fail('short');
+	g.setpw(user, q.pass, false);
+	g.save();
+	endsessions(user, token);
+	reply({ ok: true });
+}
+if (adm.must) fail('mustchange');
+
+function asking() {
+	let r = [], l = g.dhcp();
+	for (let m, x in reqs)
+		if (!x.id && !x.no && !db.devices[m] && !db.always[m])
+			push(r, { mac: m, name: x.name, host: l[m]?.host || '', ip: l[m]?.ip, t: x.t });
+	return sort(r, (a, b) => a.t - b.t);
+}
+
+function visitors() {
+	let r = [], l = g.dhcp(), ips = g.addresses();
+	for (let m, v in db.guests)
+		if (v.end > now) push(r, { mac: m, ip: ips[m], host: l[m]?.host || '', name: reqs[m]?.name || l[m]?.host || '', left: v.end - now });
+	return sort(r, (a, b) => a.left - b.left);
+}
+
+function overview() {
+	let codes = [];
+	for (let id, c in db.codes)
+		if (owner || c.by == user)
+			push(codes, { id: id, name: c.name, code: c.code, limit: c.limit, paused: !!c.paused, by: owner ? c.by : null,
+				created: c.created, devices: g.devlist(id, null) });
+	let r = { user: user, owner: owner, max: owner ? 50 : adm.max, codes: codes, now: now, requests: asking(), guests: visitors() };
+	if (owner) {
+		r.guestset = db.guestset;
+		r.admins = [];
+		for (let u, x in db.admins)
+			if (x.role != 'owner') push(r.admins, { user: u, max: x.max, paused: !!x.paused });
+		r.always = [];
+		let ips = g.addresses();
+		for (let m, n in db.always) push(r.always, { mac: m, ip: ips[m], name: n });
+		r.hidden = length(db.hidden);
+		r.waiting = [];
+		let l = g.dhcp();
+		for (let m, x in l)
+			if (!db.always[m] && !db.devices[m] && !db.hidden[m] && !(db.guests[m]?.end > now)) push(r.waiting, { mac: m, ip: x.ip, name: x.host });
+	}
+	return r;
+}
+function lim(v) {
+	v = int(v);
+	return v >= 1 && v <= (owner ? 50 : adm.max) ? v : null;
+}
+function own(id) {
+	let c = type(id) == 'string' ? db.codes[id] : null;
+	return c && (owner || c.by == user) ? c : null;
+}
+function finish(extra) { g.save(); let r = overview(); for (let k, v in extra || {}) r[k] = v; reply(r); }
+
+switch (a) {
+case 'list':
+	reply(overview());
+case 'requests':
+	reply({ requests: asking() });
+case 'approve': {   // name a waiting person, or add the device to someone who has a code
+	let r = g.ismac(q.mac) ? reqs[q.mac] : null;
+	if (!r && g.ismac(q.mac) && db.guests[q.mac]?.end > now) r = reqs[q.mac] = { name: '', t: now, seen: now };
+	if (!r || r.id || r.no || db.devices[q.mac]) fail('gone');
+	let id = q.id, c = id ? own(id) : null;
+	if (id && !c) fail('bad');
+	if (c?.paused) fail('paused');
+	if (!c) {
+		let name = g.clean(q.name, 60), l = lim(q.limit);
+		if (!name) fail('name');
+		if (!l) fail('limit');
+		if (length(db.codes) >= 500) fail('many');
+		id = g.hex(g.random_bytes(6));
+		db.codes[id] = { name: name, code: g.newcode(), limit: l, by: user, created: now };
+	}
+	delete db.hidden[q.mac];
+	g.bind(q.mac, id);
+	g.admit(q.mac);
+	r.id = id;
+	r.t = now;
+	putreqs();
+	finish();
+}
+case 'refuse':
+	if (!g.ismac(q.mac) || !reqs[q.mac] || reqs[q.mac].id) fail('gone');
+	reqs[q.mac].no = now;
+	if (db.guests[q.mac]?.end > now) { g.endguest(q.mac); g.save(); }
+	putreqs();
+	reply(overview());
+case 'endguest':
+	if (!g.ismac(q.mac) || !db.guests[q.mac]) fail('gone');
+	g.endguest(q.mac);
+	finish();
+case 'create': {
+	let name = g.clean(q.name, 60), l = lim(q.limit), code = g.normcode(str(q.code, 100));
+	if (!name) fail('name');
+	if (!l) fail('limit');
+	if (length(db.codes) >= 500) fail('many');
+	if (code && (length(code) < 6 || length(code) > 32)) fail('codeshort');
+	if (code && g.find_code(code)) fail('codeused');
+	let id = g.hex(g.random_bytes(6));
+	db.codes[id] = { name: name, code: code || g.newcode(), limit: l, by: user, created: now };
+	finish({ created: { name: name, code: db.codes[id].code, limit: l } });
+}
+case 'update': {
+	let c = own(q.id);
+	if (!c) fail('bad');
+	if (exists(q, 'limit')) { let l = lim(q.limit); if (!l) fail('limit'); c.limit = l; }
+	if (exists(q, 'name')) { let n = g.clean(q.name, 60); if (!n) fail('name'); c.name = n; }
+	if (exists(q, 'paused')) c.paused = !!q.paused;
+	g.enforce(q.id);
+	finish();
+}
+case 'newcode': {
+	let c = own(q.id);
+	if (!c) fail('bad');
+	for (let m in g.bound(q.id)) g.drop(m);
+	c.code = g.newcode();
+	finish({ created: { name: c.name, code: c.code, limit: c.limit } });
+}
+case 'delete':
+	if (!own(q.id)) fail('bad');
+	for (let m in g.bound(q.id)) g.drop(m);
+	delete db.codes[q.id];
+	finish();
+case 'kick':
+	if (!g.ismac(q.mac) || !own(db.devices[q.mac]?.code)) fail('bad');
+	g.drop(q.mac);
+	finish();
+}
+
+if (!owner) fail('denied');
+
+switch (a) {
+case 'guestset': {
+	let m = int(q.minutes), w = int(q.wait), x = int(q.max);
+	if (!(m >= 5 && m <= 1440 && w >= 0 && w <= 720 && x >= 1 && x <= 50)) fail('gnum');
+	db.guestset = { on: !!q.on, minutes: m, wait: w, max: x };
+	if (!q.on) for (let k, v in db.guests) if (v.end > now) g.endguest(k);
+	finish();
+}
+case 'addadmin': {
+	let u = lc(str(q.user, 30)), m = int(q.max);
+	if (!match(u, /^[a-z0-9_.-]{3,30}$/)) fail('username');
+	if (exists(db.admins, u)) fail('userused');
+	if (length(str(q.pass, 100)) < 8) fail('short');
+	if (!(m >= 1 && m <= 50)) fail('limit');
+	db.admins[u] = { role: 'sub', max: m };
+	g.setpw(u, q.pass, true);
+	finish();
+}
+case 'setadmin': {
+	let u = str(q.user, 30), x = db.admins[u];
+	if (!x || x.role == 'owner') fail('bad');
+	if (exists(q, 'pass')) {
+		if (length(str(q.pass, 100)) < 8) fail('short');
+		g.setpw(u, q.pass, true);
+	}
+	if (exists(q, 'max')) { let m = int(q.max); if (!(m >= 1 && m <= 50)) fail('limit'); x.max = m; }
+	if (exists(q, 'paused')) x.paused = !!q.paused;
+	if (exists(q, 'pass') || q.paused) endsessions(u);
+	finish();
+}
+case 'deladmin': {
+	let u = str(q.user, 30);
+	if (!db.admins[u] || db.admins[u].role == 'owner') fail('bad');
+	delete db.admins[u];
+	endsessions(u);
+	finish();
+}
+case 'addalways': {
+	let m = lc(replace(str(q.mac, 30), /-/g, ':'));
+	if (!g.ismac(m)) fail('mac');
+	db.always[m] = g.clean(q.name, 40) || g.clean(g.dhcp()[m]?.host, 40) || m;
+	delete db.hidden[m];
+	g.drop(m);
+	g.endguest(m);
+	g.nftset('add', 'always', m);
+	finish();
+}
+case 'assign': {   // give a device that cannot type a code to a person
+	let c = own(q.id);
+	if (!g.ismac(q.mac) || !c) fail('bad');
+	if (c.paused) fail('paused');
+	delete db.hidden[q.mac];
+	g.bind(q.mac, q.id);
+	g.admit(q.mac);
+	finish();
+}
+case 'hide':
+	if (!g.ismac(q.mac)) fail('mac');
+	if (length(db.hidden) < 500) db.hidden[q.mac] = now;
+	finish();
+case 'unhide':
+	db.hidden = {};
+	finish();
+case 'delalways':
+	if (!g.ismac(q.mac)) fail('mac');
+	delete db.always[q.mac];
+	g.nftset('delete', 'always', q.mac);
+	finish();
+}
+fail('bad');

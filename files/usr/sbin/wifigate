@@ -1,0 +1,99 @@
+#!/usr/bin/env ucode
+import * as fs from 'fs';
+import * as g from '/usr/share/wifigate/lib.uc';
+
+const VIP = '10.11.12.1', PORT = 2080;
+let cmd = ARGV[0];
+
+function start(dev) {
+	if (!match(dev || '', /^[A-Za-z0-9_.-]+$/)) die('bad network device');
+	g.init();
+	fs.writefile(g.RUN + '/rules.nft', g.ruleset(dev, PORT, VIP));
+	let rc = system('nft -f ' + g.RUN + '/rules.nft');
+	g.done();
+	return rc;
+}
+
+function tick(n) {
+	// let known devices back in
+	let knock = g.members('knock');
+	if (length(knock)) {
+		let db = g.init();
+		for (let m in knock) if (db.devices[m]) g.admit(m);
+		g.done();
+	}
+	if (n % 12 == 0) {
+		let ingate = g.members('guests');
+		if (length(ingate)) {
+			let db = g.init(), now = time();
+			for (let m in ingate) if (!db.guests[m] || db.guests[m].end <= now) g.nftset('delete', 'guests', m);
+			g.done();
+		}
+		let seen = g.members('seen');
+		if (length(seen)) {
+			g.init();
+			let last = g.lastseen(), now = time();
+			for (let m in seen) last[m] = now;
+			g.writejson(g.RUN + '/last.json', last);
+			g.done();
+		}
+	}
+	// once a day: store last use, forget entries unused for 30 days
+	if (n % 17280 == 17279) {
+		let db = g.init(), last = g.lastseen(), now = time();
+		for (let m in keys(db.devices)) {
+			let d = db.devices[m];
+			if (last[m]) d.last = last[m];
+			if (d.last < now - 30 * g.DAY && !g.members('allowed')[m]) g.drop(m);
+			else if (d.last < now - 30 * g.DAY) d.last = d.last < 1700000000 ? now : d.last;
+		}
+		g.save();
+		g.done();
+	}
+}
+
+switch (cmd) {
+case 'start':
+	exit(start(ARGV[1]) ? 1 : 0);
+case 'run':
+	for (let n = 0; ; n++) {
+		try { tick(n); } catch (e) { warn('wifigate: ' + e + '\n'); g.done(); }
+		sleep(5000);
+	}
+case 'stop':
+	system('nft delete table inet wifigate 2>/dev/null');
+	exit(0);
+case 'owner': {   // password comes on standard input
+	let u = lc(ARGV[1] || ''), pw = rtrim(fs.stdin.read('line') || '', '\r\n');
+	if (!match(u, /^[a-z0-9_.-]{3,30}$/)) { warn('Username: 3-30 letters or digits.\n'); exit(1); }
+	if (length(pw) < 8) { warn('Password: at least 8 characters.\n'); exit(1); }
+	let db = g.init();
+	for (let k in keys(db.admins)) if (db.admins[k].role == 'owner' && k != u) delete db.admins[k];
+	db.admins[u] = { role: 'owner', max: 50 };
+	let ok = g.setpw(u, pw, false) && g.save();
+	fs.unlink(g.RUN + '/sessions.json');
+	fs.unlink(g.RUN + '/fails.json');
+	g.done();
+	exit(ok ? 0 : 1);
+}
+case 'allow': {
+	let m = lc(ARGV[1] || '');
+	if (!g.ismac(m)) { warn('That is not a MAC address.\n'); exit(1); }
+	let db = g.init();
+	db.always[m] = g.clean(ARGV[2], 40) || m;
+	g.save();
+	g.nftset('add', 'always', m);
+	g.done();
+	exit(0);
+}
+case 'status': {
+	let db = g.init();
+	printf('Codes: %d  Remembered devices: %d  With a place now: %d  Active: %d  Always allowed: %d\n',
+		length(db.codes), length(db.devices), length(g.members('allowed')), length(g.members('seen')), length(db.always));
+	g.done();
+	exit(0);
+}
+default:
+	print('wifigate status | owner NAME | allow MAC [NAME]\n');
+	exit(1);
+}
