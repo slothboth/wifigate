@@ -237,6 +237,17 @@ case 'usage': {
 	}
 	reply({ at: c[0] + c[1] / 1000000000.0, usage: r });
 }
+case 'board': {   // who used how much: days = 1, 7, 30, or 0 for everything
+	let tz = q.tz;   // so that "today" starts at the owner's midnight, whatever the router's time zone
+	if (owner && type(tz) == 'int' && tz >= -840 && tz <= 840 && tz != (db.tz || 0)) { db.tz = tz; g.save(); }
+	let b = g.board(max(0, min(31, int(q.days) || 0))), r = [];
+	for (let id, v in b.sum) {
+		let c = db.codes[id], w = db.always[id];
+		if (c || id == 'guests' || (w && owner))
+			push(r, { id: id, name: c ? c.name : w || '', kind: c ? 'code' : w ? 'always' : 'guests', down: v[0], up: v[1] });
+	}
+	reply({ board: r, since: b.since });
+}
 case 'requests':
 	reply({ requests: asking() });
 case 'approve': {   // name a waiting person, or add the device to someone who has a code

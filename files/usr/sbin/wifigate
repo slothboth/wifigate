@@ -8,12 +8,14 @@ let cmd = ARGV[0];
 function start(dev) {
 	if (!match(dev || '', /^[A-Za-z0-9_.-]+$/)) die('bad network device');
 	g.init();
+	g.account();
 	let rc = 1;
 	for (let count in [true, false]) {
 		fs.writefile(g.RUN + '/rules.nft', g.ruleset(dev, PORT, VIP, count));
 		rc = system('nft -f ' + g.RUN + '/rules.nft');
 		if (rc == 0) break;
 	}
+	if (rc == 0) g.recount();
 	g.done();
 	return rc;
 }
@@ -33,6 +35,9 @@ function tick(n) {
 		g.done();
 	}
 	if (n % 12 == 0) {
+		g.init();
+		if (n % 360 == 348) g.keeptotals(); else g.account();
+		g.done();
 		let ingate = g.members('guests');
 		if (length(ingate)) {
 			let db = g.init(), now = time();
@@ -65,7 +70,11 @@ case 'run':
 		sleep(5000);
 	}
 case 'stop':
+	g.init();
+	g.keeptotals();
 	system('nft delete table inet wifigate 2>/dev/null');
+	g.recount();
+	g.done();
 	exit(0);
 case 'owner': {   // password comes on standard input
 	let u = lc(ARGV[1] || ''), pw = rtrim(fs.stdin.read('line') || '', '\r\n');

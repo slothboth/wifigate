@@ -4,21 +4,15 @@
 <form id="pf" hidden><h1 data-t="changepass"></h1><p data-t="must" id="mustp"></p><label for="po" data-t="oldpass"></label><input id="po" type="password" autocomplete="current-password" dir="ltr"><label for="pn" data-t="newpass"></label><input id="pn" type="password" autocomplete="new-password" dir="ltr"><button class="main" data-t="savepass"></button></form>
 <p class="err" id="e" role="alert"></p>
 <div id="app" hidden>
-<div class="top"><div id="rqs" class="card made" hidden></div>
-<div class="card made" id="made" hidden><div id="mt"></div><div class="big" id="mc" dir="ltr"></div><div id="mb"></div></div></div>
-<div class="side">
-<section class="o1"><form class="card" id="cf"><strong data-t="make"></strong><label for="n" data-t="pname"></label><input id="n" maxlength="60" autocomplete="off"><label for="l" data-t="limit"></label><input id="l" type="number" min="1" value="2" inputmode="numeric"><label for="k" data-t="own"></label><input id="k" maxlength="32" autocomplete="off" autocapitalize="none" dir="ltr"><button class="main" data-t="create"></button></form></section>
-<section class="o5 own" hidden><form class="card" id="gf"><strong data-t="gset"></strong><label class="check"><input type="checkbox" id="go"><span data-t="gallow"></span></label><label for="gm" data-t="gmin"></label><input id="gm" type="number" min="5" max="1440" inputmode="numeric"><label for="gw" data-t="gwait"></label><input id="gw" type="number" min="0" max="720" inputmode="numeric"><label for="gx" data-t="gmax"></label><input id="gx" type="number" min="1" max="50" inputmode="numeric"><button class="main" data-t="savep"></button></form></section>
-<section class="o6 own" hidden><h2 data-t="subs"></h2><div id="as"></div><form class="card" id="af"><strong data-t="addsub"></strong><label for="au" data-t="user"></label><input id="au" autocomplete="off" autocapitalize="none" dir="ltr"><label for="ap" data-t="firstpass"></label><input id="ap" autocomplete="off" autocapitalize="none" dir="ltr"><label for="am" data-t="maxper"></label><input id="am" type="number" min="1" max="50" value="3" inputmode="numeric"><button class="main" data-t="addsub"></button></form></section>
-<section class="o9"><h2 data-t="changepass"></h2><button type="button" id="cp" data-t="changepass"></button></section>
+<div id="rqs" class="card made" hidden></div>
+<div class="card made" id="made" hidden><div id="mt"></div><div class="big" id="mc" dir="ltr"></div><div id="mb"></div></div>
+<nav id="tabs" role="tablist"></nav>
+<div class="pane list" id="p_people" role="tabpanel"><section><div class="row"><h2 data-t="people"></h2><span><button type="button" id="rf" data-t="refresh"></button> <button type="button" id="nb" data-t="make" aria-expanded="false"></button></span></div><form class="card" id="cf"><strong data-t="make"></strong><label for="n" data-t="pname"></label><input id="n" maxlength="60" autocomplete="off"><label for="l" data-t="limit"></label><input id="l" type="number" min="1" value="2" inputmode="numeric"><label for="k" data-t="own"></label><input id="k" maxlength="32" autocomplete="off" autocapitalize="none" dir="ltr"><button class="main" data-t="create"></button></form><input id="q" type="search"><div id="cs"></div></section></div>
+<div class="pane" id="p_usage" role="tabpanel" hidden><section><h2 data-t="boardh"></h2><div class="seg" id="bd"></div><div class="seg" id="bm"></div><div class="card" id="bl"></div><p class="mute" id="bs"></p></section><section><h2 data-t="useh"></h2><div class="card" id="us"></div></section></div>
+<div class="pane" id="p_guests" role="tabpanel" hidden><section><h2 data-t="guestsh"></h2><div class="card" id="gs"></div></section><section class="own" hidden><h2 data-t="gset"></h2><form class="card" id="gf"><label class="check"><input type="checkbox" id="go"><span data-t="gallow"></span></label><label for="gm" data-t="gmin"></label><input id="gm" type="number" min="5" max="1440" inputmode="numeric"><label for="gw" data-t="gwait"></label><input id="gw" type="number" min="0" max="720" inputmode="numeric"><label for="gx" data-t="gmax"></label><input id="gx" type="number" min="1" max="50" inputmode="numeric"><button class="main" data-t="savep"></button></form></section></div>
+<div class="pane" id="p_devices" role="tabpanel" hidden><section><h2 data-t="waiting"></h2><p class="mute" data-t="waithelp"></p><div class="card" id="wt"></div><button type="button" id="uh" hidden></button></section><section><h2 data-t="alwaysh"></h2><p class="mute" data-t="alwayshelp"></p><div class="card" id="al"></div><form class="card" id="mf"><strong data-t="addmac"></strong><label for="mm" data-t="macl"></label><input id="mm" dir="ltr" autocomplete="off" autocapitalize="none" maxlength="17"><label for="mn" data-t="dname"></label><input id="mn" autocomplete="off" maxlength="40"><button class="main" data-t="allow"></button></form></section></div>
+<div class="pane" id="p_settings" role="tabpanel" hidden><section class="own" hidden><h2 data-t="subs"></h2><div id="as"></div><form class="card" id="af"><strong data-t="addsub"></strong><label for="au" data-t="user"></label><input id="au" autocomplete="off" autocapitalize="none" dir="ltr"><label for="ap" data-t="firstpass"></label><input id="ap" autocomplete="off" autocapitalize="none" dir="ltr"><label for="am" data-t="maxper"></label><input id="am" type="number" min="1" max="50" value="3" inputmode="numeric"><button class="main" data-t="addsub"></button></form></section><section><h2 data-t="myacc"></h2><div class="card"><button type="button" id="cp" data-t="changepass"></button></div></section></div>
 </div>
-<div class="body">
-<section class="o2"><div class="row"><h2 data-t="people"></h2><button type="button" id="rf" data-t="refresh"></button></div><input id="q" type="search"><div id="cs"></div></section>
-<section class="o3"><div class="row"><h2 data-t="useh"></h2><button type="button" id="ub" aria-expanded="false"></button></div><div class="card" id="us" hidden></div></section>
-<section class="o4"><h2 data-t="guestsh"></h2><div class="card" id="gs"></div></section>
-<section class="o8 own" hidden><h2 data-t="waiting"></h2><p class="mute" data-t="waithelp"></p><div class="card" id="wt"></div><button type="button" id="uh" hidden></button></section>
-<section class="o7 own" hidden><h2 data-t="alwaysh"></h2><p class="mute" data-t="alwayshelp"></p><div class="card" id="al"></div><form class="card" id="mf"><strong data-t="addmac"></strong><label for="mm" data-t="macl"></label><input id="mm" dir="ltr" autocomplete="off" autocapitalize="none" maxlength="17"><label for="mn" data-t="dname"></label><input id="mn" autocomplete="off" maxlength="40"><button class="main" data-t="allow"></button></form></section>
-</div></div>
 </main><script>
 var st,open={},forced=false;function err(k){$('e').textContent=k?t(k=='limit'?'elimit':k):'';if(k)$('e').scrollIntoView({block:'center'})}
 function view(v){$('lf').hidden=v!='login';$('pf').hidden=v!='pass';$('app').hidden=v!='app';$('out').hidden=v=='login'}
@@ -27,17 +21,18 @@ function boot(){run({action:'list'})}
 var mlast;
 function made(m,quiet){mlast=m;$('made').hidden=false;$('mt').textContent=t('madefor',m.name,m.limit);$('mc').textContent=m.code;$('mb').textContent='';$('mb').appendChild(btn(t('copy'),function(){copyfrom($('mc'),$('mb').firstChild)}));if(!quiet)$('made').scrollIntoView({block:'center'})}
 function num(q,v){return ask(q,{value:v}).then(function(x){return x==null?null:parseInt(x.replace(/[٠-٩]/g,function(d){return'٠١٢٣٤٥٦٧٨٩'.indexOf(d)}),10)||0})}
-function draw(){if(!st)return;drawuse();if(mlast&&!$('made').hidden)made(mlast,true);$('l').max=st.max;$('q').placeholder=t('search');$('q').setAttribute('aria-label',t('search'));var f=$('q').value.trim().toLowerCase(),box=$('cs');box.textContent='';
+function draw(){if(!st)return;drawtabs();drawboard();drawuse();if(mlast&&!$('made').hidden)made(mlast,true);$('l').max=st.max;$('q').placeholder=t('search');$('q').setAttribute('aria-label',t('search'));var f=$('q').value.trim().toLowerCase(),box=$('cs');box.textContent='';
  var list=st.codes.filter(function(c){return!f||c.name.toLowerCase().indexOf(f)>=0||c.code.indexOf(f)>=0}).sort(function(a,b){return b.created-a.created});
  if(!list.length)box.appendChild(el('p','mute',t(st.codes.length?'nomatch':'none')));
  list.forEach(function(c){var k=el('div','card'),r=el('div','row'),g=el('div','grow'),n=c.devices.filter(function(d){return d.online}).length;g.appendChild(el('strong','',c.name));var i=el('div',c.paused?'mute':n?'on':'mute',c.paused?t('pausedtag'):t('using',n,c.limit));g.appendChild(i);if(c.by!=st.user)g.appendChild(el('div','mute',c.by?t('by',c.by):t('byowner')));r.appendChild(g);r.appendChild(el('code','',c.code));k.appendChild(r);
-  var a=el('div','acts');a.appendChild(btn(t('showdev',c.devices.length),function(){open[c.id]=!open[c.id];draw()}));
+  var mg=btn(t(open[c.id]?'close':'manage'),function(){open[c.id]=!open[c.id];draw()});mg.setAttribute('aria-expanded',!!open[c.id]);r.appendChild(mg);if(!open[c.id]){box.appendChild(k);return}
+  var a=el('div','acts');
   a.appendChild(btn(t('setlimit'),function(){return num(t('limit'),c.limit).then(function(v){if(v!=null)return run({action:'update',id:c.id,limit:v})})}));
   a.appendChild(btn(t(c.paused?'resume':'pause'),function(){return run({action:'update',id:c.id,paused:!c.paused})}));
   a.appendChild(btn(t('rename'),function(){return ask(t('newname'),{value:c.name}).then(function(v){if(v!=null)return run({action:'update',id:c.id,name:v})})}));
   a.appendChild(btn(t('replace'),function(){return ask(t('repask',c.name)).then(function(y){if(y)return run({action:'newcode',id:c.id}).then(function(r){if(r.created)made(r.created)})})}));
-  if(c.mine)a.appendChild(btn(t('del'),function(){return ask(t('delask',c.name),{ok:t('del')}).then(function(y){if(y)return run({action:'delete',id:c.id})})},'bad'));k.appendChild(a);
-  if(open[c.id]){var d=el('div');d.style.marginTop='10px';if(!c.devices.length)d.appendChild(el('p','mute',t('nodev')));c.devices.forEach(function(x){var q=el('div','dev row'),w=el('div','grow');w.appendChild(el('strong','',x.name||t('device')));w.appendChild(el('div',x.online?'on':'mute',x.online?t('online'):t('idle')+', '+ago(x.last,st.now)));w.appendChild(addr(x));q.appendChild(w);q.appendChild(btn(t(x.place?'signout':'remove'),function(){return run({action:'kick',mac:x.mac})},'bad'));d.appendChild(q)});k.appendChild(d)}
+  if(c.mine)a.appendChild(btn(t('del'),function(){return ask(t('delask',c.name),{ok:t('del')}).then(function(y){if(y)return run({action:'delete',id:c.id})})},'bad'));
+  var d=el('div');d.style.marginTop='10px';if(!c.devices.length)d.appendChild(el('p','mute',t('nodev')));c.devices.forEach(function(x){var q=el('div','dev row'),w=el('div','grow');w.appendChild(el('strong','',x.name||t('device')));w.appendChild(el('div',x.online?'on':'mute',x.online?t('online'):t('idle')+', '+ago(x.last,st.now)));w.appendChild(addr(x));q.appendChild(w);q.appendChild(btn(t(x.place?'signout':'remove'),function(){return run({action:'kick',mac:x.mac})},'bad'));d.appendChild(q)});k.appendChild(d);k.appendChild(a);
   box.appendChild(k)});
  var gs=$('gs');gs.textContent='';if(!st.guests.length)gs.appendChild(el('span','mute',t('noguests')));st.guests.forEach(function(x){var r=el('div','dev row'),g=el('div','grow');g.appendChild(el('strong','',x.name||t('device')));g.appendChild(el('div','on',t('left',dur(x.left))));g.appendChild(addr(x));r.appendChild(g);r.appendChild(btn(t('makep'),function(){return answer({mac:x.mac,ip:x.ip,host:x.host,name:x.name==x.host?'':x.name,t:0},true)}));r.appendChild(btn(t('endg'),function(){return run({action:'endguest',mac:x.mac})},'bad'));gs.appendChild(r)});
  document.querySelectorAll('.own').forEach(function(e){e.hidden=!st.owner});if(!st.owner)return;
@@ -53,7 +48,7 @@ $('uh').hidden=!st.hidden;$('uh').textContent=t('unhide',st.hidden);
 var useon=false,prev=null,last=null,ut;
 function useloop(){clearTimeout(ut);if(!useon)return;if(document.hidden||!st){ut=setTimeout(useloop,2000);return}
  api({action:'usage'}).then(function(r){if(r.usage&&useon){prev=last;last=r;drawuse()}if(useon)ut=setTimeout(useloop,prev?5000:2500)})}
-function drawuse(){$('ub').textContent=t(useon?'stop':'show');$('ub').setAttribute('aria-expanded',useon);var b=$('us');b.hidden=!useon;if(!useon)return;b.textContent='';b.appendChild(el('p','mute',t('usep')));
+function drawuse(){var b=$('us');if(!useon)return;b.textContent='';b.appendChild(el('p','mute',t('usep')));
  if(!prev||!last){b.appendChild(el('p','',t('measuring')));return}
  var dt=Math.max(.5,last.at-prev.at),old={},td=0,tu=0;prev.usage.forEach(function(x){old[x.mac]=x});
  var l=last.usage.map(function(x){var o=old[x.mac]||{down:0,up:0};if(!old[x.mac]&&x.down+x.up>0)o={down:x.down,up:x.up};return{x:x,d:Math.max(0,x.down-o.down)/dt,u:Math.max(0,x.up-o.up)/dt}});
@@ -63,7 +58,29 @@ function drawuse(){$('ub').textContent=t(useon?'stop':'show');$('ub').setAttribu
   n.appendChild(el('strong','',x.who||x.name||t('device')));n.appendChild(el('div','mute',(x.who?(x.name||t('device'))+' - ':'')+t('sofar',size(x.down+x.up))+(x.kind=='code'?'':' - '+t(x.kind+'k'))));g.appendChild(n);
   var v=el('div');[['dn',a.d],['upl',a.u]].forEach(function(p){var w=el('div');w.appendChild(el('span','mute',t(p[0])+' '));w.appendChild(el('span','num',rate(p[1])));v.appendChild(w)});g.appendChild(v);r.appendChild(g);
   var bar=el('div','bar');bar.style.width=Math.max(1,Math.round((a.d+a.u)/top*100))+'%';r.appendChild(bar);r.appendChild(addr(x));b.appendChild(r)})}
-$('ub').onclick=function(){useon=!useon;prev=last=null;drawuse();useloop()};
+/* tabs */
+var tab='people';try{tab=sessionStorage.getItem('wgtab')||tab}catch(e){}
+function drawtabs(){var l=['people','usage','guests'].concat(st.owner?['devices']:[],['settings']),n=$('tabs');if(l.indexOf(tab)<0)tab='people';n.textContent='';
+ l.forEach(function(k){var on=k==tab,b=el('button','',t('tab_'+k));b.type='button';b.id='t_'+k;b.setAttribute('role','tab');b.setAttribute('aria-selected',on);b.setAttribute('aria-controls','p_'+k);b.tabIndex=on?0:-1;if(k=='guests'&&st.guests.length)b.appendChild(el('span','badge',st.guests.length));b.onclick=function(){pick(k)};n.appendChild(b)});
+ ['people','usage','guests','devices','settings'].forEach(function(k){$('p_'+k).hidden=k!=tab});
+ var u=tab=='usage';if(u!=useon){useon=u;prev=last=null;useloop();loadboard()}}
+function pick(k){tab=k;try{sessionStorage.setItem('wgtab',k)}catch(e){}err('');draw()}
+$('tabs').onkeydown=function(e){var d=e.key=='ArrowRight'?1:e.key=='ArrowLeft'?-1:0;if(!d)return;if(lang=='ar')d=-d;var l=[].slice.call(this.children),i=l.findIndex(function(b){return b.id=='t_'+tab}),b=l[(i+d+l.length)%l.length].id;$(b).click();$(b).focus()};
+$('nb').onclick=function(){var o=$('cf').classList.toggle('open');this.setAttribute('aria-expanded',o);if(o)$('n').focus()};
+/* who used how much */
+var days=7,kind='both',brd=null,bt,asked0=0;
+function loadboard(){clearTimeout(bt);if(!useon)return;var n=++asked0;api({action:'board',days:days,tz:-new Date().getTimezoneOffset()}).then(function(r){if(n!=asked0)return;if(r.board){brd=r;drawboard()}if(useon)bt=setTimeout(loadboard,60000)})}
+function seg(id,l,cur,fn){var b=$(id);b.textContent='';l.forEach(function(x){var c=el('button','',t(x[1]));c.type='button';c.setAttribute('aria-pressed',x[0]===cur);c.onclick=function(){fn(x[0])};b.appendChild(c)})}
+function drawboard(){if(!useon)return;seg('bd',[[1,'d1'],[7,'d7'],[30,'d30'],[0,'d0']],days,function(v){days=v;brd=null;drawboard();loadboard()});seg('bm',[['both','both'],['down','dn'],['up','upl']],kind,function(v){kind=v;drawboard()});
+ var b=$('bl');b.textContent='';$('bs').textContent='';if(!brd){b.appendChild(el('p','mute',t('loading')));return}
+ var val=function(x){return kind=='both'?x.down+x.up:x[kind]},l=brd.board.filter(function(x){return val(x)>0}).sort(function(a,c){return val(c)-val(a)}),ppl=l.filter(function(x){return x.kind=='code'}),oth=l.filter(function(x){return x.kind!='code'}),sum=0;l.forEach(function(x){sum+=val(x)});
+ $('bs').textContent=t('since',new Date(brd.since*1000).toLocaleDateString(lang=='ar'?'ar-IQ':'en-GB',{day:'numeric',month:'long',year:'numeric'}));
+ if(!l.length){b.appendChild(el('p','mute',t('noboard')));return}
+ b.appendChild(el('strong','',t('total',size(sum))));var top=val(l[0]);
+ function put(x,i){var r=el('div','dev rank'),g=el('div','grow'),h=el('div','row');r.appendChild(el('span','pos'+(i<3?' top':''),i==null?'':i+1));h.appendChild(el('strong','grow',x.kind=='guests'?t('tab_guests'):x.name));h.appendChild(el('span','num',size(val(x))));g.appendChild(h);
+  if(kind=='both'){var m=el('div','mute split');m.appendChild(el('span','',t('dn')+' '+size(x.down)));m.appendChild(el('span','',t('upl')+' '+size(x.up)));g.appendChild(m)}
+  var w=el('div','bar');w.style.width=Math.max(1,Math.round(val(x)/top*100))+'%';g.appendChild(w);r.appendChild(g);b.appendChild(r)}
+ ppl.forEach(put);var z=st.codes.length-ppl.length;if(z>0)b.appendChild(el('p','mute',t('unused',z)));if(oth.length){b.appendChild(el('h3','',t('others')));oth.forEach(function(x){put(x,null)})}}
 var asked={},title=document.title;
 function incoming(l){l=l||[];st.requests=l;document.title=(l.length?'('+l.length+') ':'')+title;var b=$('rqs');b.hidden=!l.length;b.textContent='';if(l.length)b.appendChild(el('strong','',t('reqs')));
  l.forEach(function(x){var r=el('div','dev row'),g=el('div','grow');g.appendChild(el('strong','',x.name||x.host||t('device')));g.appendChild(addr(x));r.appendChild(g);r.appendChild(btn(t('answer'),function(){return answer(x)}));b.appendChild(r)});

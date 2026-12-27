@@ -54,12 +54,14 @@ let cmd = ARGV[0];
 function start(dev) {
 	if (!match(dev || '', /^[A-Za-z0-9_.-]+$/)) die('bad network device');
 	g.init();
+	g.account();
 	let rc = 1;
 	for (let count in [true, false]) {
 		fs.writefile(g.RUN + '/rules.nft', g.ruleset(dev, PORT, VIP, count));
 		rc = system('nft -f ' + g.RUN + '/rules.nft');
 		if (rc == 0) break;
 	}
+	if (rc == 0) g.recount();
 	g.done();
 	return rc;
 }
@@ -79,6 +81,9 @@ function tick(n) {
 		g.done();
 	}
 	if (n % 12 == 0) {
+		g.init();
+		if (n % 360 == 348) g.keeptotals(); else g.account();
+		g.done();
 		let ingate = g.members('guests');
 		if (length(ingate)) {
 			let db = g.init(), now = time();
@@ -111,7 +116,11 @@ case 'run':
 		sleep(5000);
 	}
 case 'stop':
+	g.init();
+	g.keeptotals();
 	system('nft delete table inet wifigate 2>/dev/null');
+	g.recount();
+	g.done();
 	exit(0);
 case 'owner': {   // password comes on standard input
 	let u = lc(ARGV[1] || ''), pw = rtrim(fs.stdin.read('line') || '', '\r\n');
@@ -467,6 +476,62 @@ function devlist(id, self) {
 	return sort(r, (a, b) => (b.self - a.self) || (b.online - a.online) || (b.last - a.last));
 }
 
+// ---------- totals per person ----------
+// use.json in memory: { prev: last counter reading, days: { day: { id: [down, up] } }, all: { id: [down, up] }, since }
+// id is a person, the MAC of an always allowed device, or "guests". Copied to storage now and then.
+
+function today() { return int((time() + (db.tz || 0) * 60) / DAY); }
+
+function totals() {
+	let u = readjson(RUN + '/use.json', null) || readjson(CONF + '/usage.json', null) || {};
+	u.prev ??= {};
+	u.days ??= {};
+	u.all ??= {};
+	u.since ??= time();
+	return u;
+}
+
+function account() {
+	let u = totals(), ips = addresses(), at = {}, now = time(), day = '' + today();
+	for (let m, ip in ips) at[ip] = m;
+	for (let i, set in ['down', 'up']) {
+		let cur = counted(set), prev = u.prev[set] || {};
+		for (let ip, b in cur) {
+			let n = b >= (prev[ip] || 0) ? b - (prev[ip] || 0) : b, m = at[ip];
+			if (!n || !m) continue;
+			let c = db.devices[m]?.code;
+			let id = db.always[m] ? m : db.codes[c] ? c : db.guests[m]?.end > now - 120 ? 'guests' : null;
+			if (!id) continue;
+			u.days[day] ??= {};
+			for (let t in [u.days[day], u.all]) { t[id] ??= [0, 0]; t[id][i] += n; }
+		}
+		u.prev[set] = cur;
+	}
+	writejson(RUN + '/use.json', u);
+	return u;
+}
+
+function keeptotals() {
+	let u = account(), old = today() - 31;
+	for (let d in keys(u.days)) if (int(d) < old) delete u.days[d];
+	for (let t in [u.all, ...values(u.days)])
+		for (let id in keys(t)) if (id != 'guests' && !db.codes[id] && !db.always[id]) delete t[id];
+	writejson(RUN + '/use.json', u);
+	writejson(CONF + '/usage.json', { days: u.days, all: u.all, since: u.since });
+	system('sync');
+}
+
+// the firewall counters start from zero again
+function recount() { let u = totals(); u.prev = {}; writejson(RUN + '/use.json', u); }
+
+function board(days) {
+	let u = account(), r = {}, first = today() - days + 1;
+	if (!days) return { since: u.since, sum: u.all };
+	for (let d, x in u.days)
+		if (int(d) >= first) for (let id, v in x) { r[id] ??= [0, 0]; r[id][0] += v[0]; r[id][1] += v[1]; }
+	return { since: u.since, sum: r };
+}
+
 // ---------- passwords ----------
 
 function hash(salt, pw) {
@@ -496,7 +561,7 @@ function checkpw(user, pw) {
 
 export { CONF, RUN, DAY, init, save, done, readjson, writejson, sh, ismac, members, counted, nftset, cut, ruleset, startguest, endguest,
 	lastseen, dhcp, addresses, mac_of, clean, normcode, random_bytes, hex, newcode, find_code, bound, drop, admit,
-	enforce, bind, forget, devlist, setpw, checkpw };
+	enforce, bind, forget, account, keeptotals, recount, board, devlist, setpw, checkpw };
 WG_EOF
 cat > '/www-wifigate/app.css' <<'WG_EOF'
 :root{color-scheme:light dark;--bg:#f3f5f4;--card:#fff;--ink:#17211d;--mute:#5a6963;--line:#d9e0dd;--main:#0b6b50;--on:#fff;--bad:#b3261e;--soft:#e4f1ec;--warn:#fff3d6;--wink:#5c4300}
@@ -523,12 +588,17 @@ code{direction:ltr;unicode-bidi:isolate;font:600 17px ui-monospace,Menlo,Consola
 input[type=checkbox]{width:24px;min-height:24px;height:24px;margin:0;accent-color:var(--main)}.check{display:flex;align-items:center;gap:10px;min-height:44px}
 .ask{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}.ask .card{width:100%;max-width:420px;margin:0;overflow-wrap:anywhere}.ask .acts button{flex:1;margin-top:8px;width:auto}
 .num{direction:ltr;unicode-bidi:isolate;font-weight:600;white-space:nowrap}.bar{height:6px;border-radius:3px;background:var(--main);margin-top:6px;min-width:2px}
-#app{display:flex;flex-direction:column}#app .side,#app .body{display:contents}
-.o1{order:1}.o2{order:2}.o3{order:3}.o4{order:4}.o5{order:5}.o6{order:6}.o7{order:7}.o8{order:8}.o9{order:9}
-@media(min-width:960px){.admin main{max-width:1500px;padding:16px 32px 64px}.admin #lf,.admin #pf{max-width:440px;margin:0 auto}
-#app{display:grid;grid-template-columns:minmax(300px,360px) minmax(0,1fr);gap:0 32px;align-items:start}#app .top{grid-column:1/-1}#app .side,#app .body{display:block}
-#app .side section:first-child .card{margin-top:28px}#cs{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px;align-items:start;margin-top:12px}#cs .card{margin:0}#cs>p{margin:6px 0}
-.made .big{text-align:start;margin:4px 0}#made{display:flex;align-items:center;gap:8px 24px;flex-wrap:wrap}#mf{display:grid;grid-template-columns:1fr 1fr auto;gap:0 12px;align-items:end}#mf strong{grid-column:1/-1}#mf label[for=mm]{grid-area:2/1}#mf #mm{grid-area:3/1}#mf label[for=mn]{grid-area:2/2}#mf #mn{grid-area:3/2}#mf .main{grid-area:3/3;width:auto;margin:0}}
+/* admin tabs */
+#cs .card>.row:first-child{flex-wrap:nowrap}#cs .card>.row:first-child>.grow{flex-basis:0}#wt .grow{flex-basis:100%}#wt .tip{margin:8px 0;padding:8px 12px;font-size:15px}
+#tabs{display:flex;gap:2px;position:sticky;top:0;z-index:5;margin:8px -16px 0;padding:0 8px;background:var(--bg);border-bottom:1px solid var(--line);overflow-x:auto}
+#tabs button{flex:1 0 auto;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:var(--mute);padding:8px 6px;min-height:48px;font-size:15px;white-space:nowrap}#tabs [aria-selected=true]{color:var(--main);border-color:var(--main);font-weight:600}
+.badge{display:inline-block;min-width:20px;margin-inline-start:5px;padding:0 5px;border-radius:10px;background:var(--main);color:var(--on);font-size:13px;line-height:20px}
+.pane h2{margin:20px 0 8px}h3{font-size:15px;margin:18px 0 0;color:var(--mute)}#cf{display:none}#cf.open{display:block}#q{margin-top:6px}
+.seg{display:flex;margin:8px 0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}.seg button{flex:1;border:0;border-radius:0;background:none;padding:8px 4px;font-size:15px}.seg button+button{border-inline-start:1px solid var(--line)}.seg [aria-pressed=true]{background:var(--main);color:var(--on);font-weight:600}.seg button:focus-visible{outline-offset:-4px}
+.rank{display:flex;gap:12px;align-items:flex-start}.rank .grow{flex:1;min-width:0;overflow-wrap:anywhere}.pos{flex:0 0 28px;height:28px;border-radius:14px;text-align:center;line-height:28px;font-weight:600;color:var(--mute)}.pos.top{background:var(--soft);color:var(--main)}.pos:empty{visibility:hidden}.split{display:flex;gap:0 16px;flex-wrap:wrap}
+@media(min-width:960px){.admin main{max-width:1240px;padding:16px 32px 64px}.admin #lf,.admin #pf{max-width:440px;margin:0 auto}#tabs{margin:8px 0 0;padding:0}#tabs button{flex:0 0 auto;padding:8px 20px;font-size:16px}
+.pane{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 40px;align-items:start}.pane.list{display:block}#p_people #cf.open{display:grid;grid-template-columns:2fr 1fr 2fr auto;gap:0 12px;align-items:end}#cf>*{grid-row:3}#cf strong{grid-area:1/1/2/-1}#cf label{grid-row:2}#cf label[for=n],#cf #n{grid-column:1}#cf label[for=l],#cf #l{grid-column:2}#cf label[for=k],#cf #k{grid-column:3}#cf .main{grid-column:4;width:auto;margin:0}
+#cs{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px;align-items:start;margin-top:12px}#cs .card{margin:0}#cs>p{margin:6px 0}.made .big{text-align:start;margin:4px 0}#made{display:flex;align-items:center;gap:8px 24px;flex-wrap:wrap}}
 WG_EOF
 cat > '/www-wifigate/app.js' <<'WG_EOF'
 var lang='ar';try{lang=localStorage.getItem('wglang')||(/^ar/i.test(navigator.language||'')?'ar':'en')}catch(e){lang=/^ar/i.test(navigator.language||'')?'ar':'en'}
@@ -596,7 +666,9 @@ var T={
  make:['New code','رمز جديد'],pname:['Person\'s name','اسم الشخص'],limit:['Devices at the same time','عدد الأجهزة في نفس الوقت'],own:['Choose the code yourself (optional)','اختر الرمز بنفسك (اختياري)'],create:['Create code','إنشاء الرمز'],
  madefor:['Code for {a}, {b} devices at the same time','رمز {a}، {b} أجهزة في نفس الوقت'],copy:['Copy','نسخ'],copied:['Copied','تم النسخ'],
  people:['People','الأشخاص'],search:['Search by name or code','بحث بالاسم أو الرمز'],none:['No codes yet. Create the first one above.','لا توجد رموز بعد. أنشئ أول رمز أعلاه.'],nomatch:['No match.','لا توجد نتائج.'],
- using:['{a} of {b} online','{a} من {b} متصل'],by:['Added by {a}','أضافه {a}'],closeit:['You are connected. If this window stays open, you can close it.','أنت متصل. إذا بقيت هذه النافذة مفتوحة فيمكنك إغلاقها.'],waswith:['Was with {a}.','كان مع {a}.'],putback:['Put back with {a}','إعادة إلى {a}'],private:['Private address: it can change and look like a new device.','عنوان خاص: قد يتغير فيظهر كجهاز جديد.'],
+ using:['{a} of {b} online','{a} من {b} متصل'],by:['Added by {a}','أضافه {a}'],closeit:['You are connected. If this window stays open, you can close it.','أنت متصل. إذا بقيت هذه النافذة مفتوحة فيمكنك إغلاقها.'],tab_people:['People','الأشخاص'],tab_usage:['Usage','الاستخدام'],tab_guests:['Guests','الضيوف'],tab_devices:['Devices','الأجهزة'],tab_settings:['Settings','الإعدادات'],manage:['Manage','إدارة'],close:['Close','إغلاق'],myacc:['My account','حسابي'],
+ boardh:['Who used the most','الأكثر استخداماً'],d1:['Today','اليوم'],d7:['7 days','7 أيام'],d30:['30 days','30 يوماً'],d0:['All','الكل'],both:['Both','المجموع'],loading:['Loading...','جارٍ التحميل...'],since:['Counting since {a}. Amounts only, never websites.','العدّ منذ {a}. الكميات فقط، وليس المواقع.'],noboard:['Nothing counted yet for this period.','لم يُحسب شيء لهذه المدة بعد.'],total:['Total: {a}','المجموع: {a}'],unused:['Used nothing: {a}','لم يستخدموا شيئاً: {a}'],others:['Guests and always allowed devices','الضيوف والأجهزة المسموحة دائماً'],
+ waswith:['Was with {a}.','كان مع {a}.'],putback:['Put back with {a}','إعادة إلى {a}'],private:['Private address: it can change and look like a new device.','عنوان خاص: قد يتغير فيظهر كجهاز جديد.'],
  why_self:['Signed out on the device itself,','سجّل الخروج من الجهاز نفسه،'],why_person:['Signed out from "{a}" with the same code,','سُجّل خروجه من "{a}" بنفس الرمز،'],why_newcode:['The code was changed by "{a}",','غيّر "{a}" الرمز،'],why_deleted:['The person was deleted by "{a}",','حذف "{a}" هذا الشخص،'],why_admin:['Removed by admin "{a}",','أزاله المشرف "{a}"،'],why_many:['Removed because the person has too many devices,','أزيل لكثرة أجهزة هذا الشخص،'],why_unused:['Not used for 6 months,','لم يُستخدم منذ 6 أشهر،'],why_guest:['Was a guest, and the time ended','كان ضيفاً وانتهى وقته'],
  byowner:['Added by the owner','أضافه المالك'],notyours:['You can delete only people you added. You can pause this person instead.','يمكنك حذف من أضفتهم فقط. يمكنك إيقاف هذا الشخص بدلاً من ذلك.'],pausedtag:['Paused','متوقف'],nodev:['No devices yet','لا توجد أجهزة بعد'],
  pause:['Pause','إيقاف'],resume:['Resume','تشغيل'],setlimit:['Change limit','تغيير العدد'],replace:['Replace code','استبدال الرمز'],del:['Delete','حذف'],showdev:['Devices ({a})','الأجهزة ({a})'],
@@ -609,7 +681,7 @@ var T={
 };
 WG_EOF
 cat > '/www-wifigate/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css?v=313f1459b3"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js?v=313f1459b3"></script></head><body><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css?v=b50fa8385b"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js?v=b50fa8385b"></script></head><body><main>
 <header><strong data-t="title"></strong><button class="link" id="lang" type="button"></button></header>
 <div id="gi" class="card made" hidden><strong data-t="gon"></strong><p id="gl"></p><button type="button" class="main" id="gc" data-t="cont"></button></div>
 <form id="f" hidden><h1 data-t="title"></h1><p data-t="enter"></p><label for="c" data-t="code"></label><input id="c" class="code" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="text" maxlength="40"><button class="main" data-t="go"></button></form>
@@ -651,27 +723,21 @@ function boot(){run({action:'me'}).then(recheck)}
 </script></body></html>
 WG_EOF
 cat > '/www-wifigate/admin/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css?v=313f1459b3"><script src="/app.js?v=313f1459b3"></script></head><body class="admin"><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css?v=b50fa8385b"><script src="/app.js?v=b50fa8385b"></script></head><body class="admin"><main>
 <header><strong data-t="atitle"></strong><span><button class="link" id="lang" type="button"></button><button class="link" id="out" type="button" data-t="alogout" hidden></button></span></header>
 <form id="lf" hidden><h1 data-t="atitle"></h1><label for="u" data-t="user"></label><input id="u" autocomplete="username" autocapitalize="none" dir="ltr"><label for="p" data-t="pass"></label><input id="p" type="password" autocomplete="current-password" dir="ltr"><button class="main" data-t="login"></button></form>
 <form id="pf" hidden><h1 data-t="changepass"></h1><p data-t="must" id="mustp"></p><label for="po" data-t="oldpass"></label><input id="po" type="password" autocomplete="current-password" dir="ltr"><label for="pn" data-t="newpass"></label><input id="pn" type="password" autocomplete="new-password" dir="ltr"><button class="main" data-t="savepass"></button></form>
 <p class="err" id="e" role="alert"></p>
 <div id="app" hidden>
-<div class="top"><div id="rqs" class="card made" hidden></div>
-<div class="card made" id="made" hidden><div id="mt"></div><div class="big" id="mc" dir="ltr"></div><div id="mb"></div></div></div>
-<div class="side">
-<section class="o1"><form class="card" id="cf"><strong data-t="make"></strong><label for="n" data-t="pname"></label><input id="n" maxlength="60" autocomplete="off"><label for="l" data-t="limit"></label><input id="l" type="number" min="1" value="2" inputmode="numeric"><label for="k" data-t="own"></label><input id="k" maxlength="32" autocomplete="off" autocapitalize="none" dir="ltr"><button class="main" data-t="create"></button></form></section>
-<section class="o5 own" hidden><form class="card" id="gf"><strong data-t="gset"></strong><label class="check"><input type="checkbox" id="go"><span data-t="gallow"></span></label><label for="gm" data-t="gmin"></label><input id="gm" type="number" min="5" max="1440" inputmode="numeric"><label for="gw" data-t="gwait"></label><input id="gw" type="number" min="0" max="720" inputmode="numeric"><label for="gx" data-t="gmax"></label><input id="gx" type="number" min="1" max="50" inputmode="numeric"><button class="main" data-t="savep"></button></form></section>
-<section class="o6 own" hidden><h2 data-t="subs"></h2><div id="as"></div><form class="card" id="af"><strong data-t="addsub"></strong><label for="au" data-t="user"></label><input id="au" autocomplete="off" autocapitalize="none" dir="ltr"><label for="ap" data-t="firstpass"></label><input id="ap" autocomplete="off" autocapitalize="none" dir="ltr"><label for="am" data-t="maxper"></label><input id="am" type="number" min="1" max="50" value="3" inputmode="numeric"><button class="main" data-t="addsub"></button></form></section>
-<section class="o9"><h2 data-t="changepass"></h2><button type="button" id="cp" data-t="changepass"></button></section>
+<div id="rqs" class="card made" hidden></div>
+<div class="card made" id="made" hidden><div id="mt"></div><div class="big" id="mc" dir="ltr"></div><div id="mb"></div></div>
+<nav id="tabs" role="tablist"></nav>
+<div class="pane list" id="p_people" role="tabpanel"><section><div class="row"><h2 data-t="people"></h2><span><button type="button" id="rf" data-t="refresh"></button> <button type="button" id="nb" data-t="make" aria-expanded="false"></button></span></div><form class="card" id="cf"><strong data-t="make"></strong><label for="n" data-t="pname"></label><input id="n" maxlength="60" autocomplete="off"><label for="l" data-t="limit"></label><input id="l" type="number" min="1" value="2" inputmode="numeric"><label for="k" data-t="own"></label><input id="k" maxlength="32" autocomplete="off" autocapitalize="none" dir="ltr"><button class="main" data-t="create"></button></form><input id="q" type="search"><div id="cs"></div></section></div>
+<div class="pane" id="p_usage" role="tabpanel" hidden><section><h2 data-t="boardh"></h2><div class="seg" id="bd"></div><div class="seg" id="bm"></div><div class="card" id="bl"></div><p class="mute" id="bs"></p></section><section><h2 data-t="useh"></h2><div class="card" id="us"></div></section></div>
+<div class="pane" id="p_guests" role="tabpanel" hidden><section><h2 data-t="guestsh"></h2><div class="card" id="gs"></div></section><section class="own" hidden><h2 data-t="gset"></h2><form class="card" id="gf"><label class="check"><input type="checkbox" id="go"><span data-t="gallow"></span></label><label for="gm" data-t="gmin"></label><input id="gm" type="number" min="5" max="1440" inputmode="numeric"><label for="gw" data-t="gwait"></label><input id="gw" type="number" min="0" max="720" inputmode="numeric"><label for="gx" data-t="gmax"></label><input id="gx" type="number" min="1" max="50" inputmode="numeric"><button class="main" data-t="savep"></button></form></section></div>
+<div class="pane" id="p_devices" role="tabpanel" hidden><section><h2 data-t="waiting"></h2><p class="mute" data-t="waithelp"></p><div class="card" id="wt"></div><button type="button" id="uh" hidden></button></section><section><h2 data-t="alwaysh"></h2><p class="mute" data-t="alwayshelp"></p><div class="card" id="al"></div><form class="card" id="mf"><strong data-t="addmac"></strong><label for="mm" data-t="macl"></label><input id="mm" dir="ltr" autocomplete="off" autocapitalize="none" maxlength="17"><label for="mn" data-t="dname"></label><input id="mn" autocomplete="off" maxlength="40"><button class="main" data-t="allow"></button></form></section></div>
+<div class="pane" id="p_settings" role="tabpanel" hidden><section class="own" hidden><h2 data-t="subs"></h2><div id="as"></div><form class="card" id="af"><strong data-t="addsub"></strong><label for="au" data-t="user"></label><input id="au" autocomplete="off" autocapitalize="none" dir="ltr"><label for="ap" data-t="firstpass"></label><input id="ap" autocomplete="off" autocapitalize="none" dir="ltr"><label for="am" data-t="maxper"></label><input id="am" type="number" min="1" max="50" value="3" inputmode="numeric"><button class="main" data-t="addsub"></button></form></section><section><h2 data-t="myacc"></h2><div class="card"><button type="button" id="cp" data-t="changepass"></button></div></section></div>
 </div>
-<div class="body">
-<section class="o2"><div class="row"><h2 data-t="people"></h2><button type="button" id="rf" data-t="refresh"></button></div><input id="q" type="search"><div id="cs"></div></section>
-<section class="o3"><div class="row"><h2 data-t="useh"></h2><button type="button" id="ub" aria-expanded="false"></button></div><div class="card" id="us" hidden></div></section>
-<section class="o4"><h2 data-t="guestsh"></h2><div class="card" id="gs"></div></section>
-<section class="o8 own" hidden><h2 data-t="waiting"></h2><p class="mute" data-t="waithelp"></p><div class="card" id="wt"></div><button type="button" id="uh" hidden></button></section>
-<section class="o7 own" hidden><h2 data-t="alwaysh"></h2><p class="mute" data-t="alwayshelp"></p><div class="card" id="al"></div><form class="card" id="mf"><strong data-t="addmac"></strong><label for="mm" data-t="macl"></label><input id="mm" dir="ltr" autocomplete="off" autocapitalize="none" maxlength="17"><label for="mn" data-t="dname"></label><input id="mn" autocomplete="off" maxlength="40"><button class="main" data-t="allow"></button></form></section>
-</div></div>
 </main><script>
 var st,open={},forced=false;function err(k){$('e').textContent=k?t(k=='limit'?'elimit':k):'';if(k)$('e').scrollIntoView({block:'center'})}
 function view(v){$('lf').hidden=v!='login';$('pf').hidden=v!='pass';$('app').hidden=v!='app';$('out').hidden=v=='login'}
@@ -680,17 +746,18 @@ function boot(){run({action:'list'})}
 var mlast;
 function made(m,quiet){mlast=m;$('made').hidden=false;$('mt').textContent=t('madefor',m.name,m.limit);$('mc').textContent=m.code;$('mb').textContent='';$('mb').appendChild(btn(t('copy'),function(){copyfrom($('mc'),$('mb').firstChild)}));if(!quiet)$('made').scrollIntoView({block:'center'})}
 function num(q,v){return ask(q,{value:v}).then(function(x){return x==null?null:parseInt(x.replace(/[٠-٩]/g,function(d){return'٠١٢٣٤٥٦٧٨٩'.indexOf(d)}),10)||0})}
-function draw(){if(!st)return;drawuse();if(mlast&&!$('made').hidden)made(mlast,true);$('l').max=st.max;$('q').placeholder=t('search');$('q').setAttribute('aria-label',t('search'));var f=$('q').value.trim().toLowerCase(),box=$('cs');box.textContent='';
+function draw(){if(!st)return;drawtabs();drawboard();drawuse();if(mlast&&!$('made').hidden)made(mlast,true);$('l').max=st.max;$('q').placeholder=t('search');$('q').setAttribute('aria-label',t('search'));var f=$('q').value.trim().toLowerCase(),box=$('cs');box.textContent='';
  var list=st.codes.filter(function(c){return!f||c.name.toLowerCase().indexOf(f)>=0||c.code.indexOf(f)>=0}).sort(function(a,b){return b.created-a.created});
  if(!list.length)box.appendChild(el('p','mute',t(st.codes.length?'nomatch':'none')));
  list.forEach(function(c){var k=el('div','card'),r=el('div','row'),g=el('div','grow'),n=c.devices.filter(function(d){return d.online}).length;g.appendChild(el('strong','',c.name));var i=el('div',c.paused?'mute':n?'on':'mute',c.paused?t('pausedtag'):t('using',n,c.limit));g.appendChild(i);if(c.by!=st.user)g.appendChild(el('div','mute',c.by?t('by',c.by):t('byowner')));r.appendChild(g);r.appendChild(el('code','',c.code));k.appendChild(r);
-  var a=el('div','acts');a.appendChild(btn(t('showdev',c.devices.length),function(){open[c.id]=!open[c.id];draw()}));
+  var mg=btn(t(open[c.id]?'close':'manage'),function(){open[c.id]=!open[c.id];draw()});mg.setAttribute('aria-expanded',!!open[c.id]);r.appendChild(mg);if(!open[c.id]){box.appendChild(k);return}
+  var a=el('div','acts');
   a.appendChild(btn(t('setlimit'),function(){return num(t('limit'),c.limit).then(function(v){if(v!=null)return run({action:'update',id:c.id,limit:v})})}));
   a.appendChild(btn(t(c.paused?'resume':'pause'),function(){return run({action:'update',id:c.id,paused:!c.paused})}));
   a.appendChild(btn(t('rename'),function(){return ask(t('newname'),{value:c.name}).then(function(v){if(v!=null)return run({action:'update',id:c.id,name:v})})}));
   a.appendChild(btn(t('replace'),function(){return ask(t('repask',c.name)).then(function(y){if(y)return run({action:'newcode',id:c.id}).then(function(r){if(r.created)made(r.created)})})}));
-  if(c.mine)a.appendChild(btn(t('del'),function(){return ask(t('delask',c.name),{ok:t('del')}).then(function(y){if(y)return run({action:'delete',id:c.id})})},'bad'));k.appendChild(a);
-  if(open[c.id]){var d=el('div');d.style.marginTop='10px';if(!c.devices.length)d.appendChild(el('p','mute',t('nodev')));c.devices.forEach(function(x){var q=el('div','dev row'),w=el('div','grow');w.appendChild(el('strong','',x.name||t('device')));w.appendChild(el('div',x.online?'on':'mute',x.online?t('online'):t('idle')+', '+ago(x.last,st.now)));w.appendChild(addr(x));q.appendChild(w);q.appendChild(btn(t(x.place?'signout':'remove'),function(){return run({action:'kick',mac:x.mac})},'bad'));d.appendChild(q)});k.appendChild(d)}
+  if(c.mine)a.appendChild(btn(t('del'),function(){return ask(t('delask',c.name),{ok:t('del')}).then(function(y){if(y)return run({action:'delete',id:c.id})})},'bad'));
+  var d=el('div');d.style.marginTop='10px';if(!c.devices.length)d.appendChild(el('p','mute',t('nodev')));c.devices.forEach(function(x){var q=el('div','dev row'),w=el('div','grow');w.appendChild(el('strong','',x.name||t('device')));w.appendChild(el('div',x.online?'on':'mute',x.online?t('online'):t('idle')+', '+ago(x.last,st.now)));w.appendChild(addr(x));q.appendChild(w);q.appendChild(btn(t(x.place?'signout':'remove'),function(){return run({action:'kick',mac:x.mac})},'bad'));d.appendChild(q)});k.appendChild(d);k.appendChild(a);
   box.appendChild(k)});
  var gs=$('gs');gs.textContent='';if(!st.guests.length)gs.appendChild(el('span','mute',t('noguests')));st.guests.forEach(function(x){var r=el('div','dev row'),g=el('div','grow');g.appendChild(el('strong','',x.name||t('device')));g.appendChild(el('div','on',t('left',dur(x.left))));g.appendChild(addr(x));r.appendChild(g);r.appendChild(btn(t('makep'),function(){return answer({mac:x.mac,ip:x.ip,host:x.host,name:x.name==x.host?'':x.name,t:0},true)}));r.appendChild(btn(t('endg'),function(){return run({action:'endguest',mac:x.mac})},'bad'));gs.appendChild(r)});
  document.querySelectorAll('.own').forEach(function(e){e.hidden=!st.owner});if(!st.owner)return;
@@ -706,7 +773,7 @@ $('uh').hidden=!st.hidden;$('uh').textContent=t('unhide',st.hidden);
 var useon=false,prev=null,last=null,ut;
 function useloop(){clearTimeout(ut);if(!useon)return;if(document.hidden||!st){ut=setTimeout(useloop,2000);return}
  api({action:'usage'}).then(function(r){if(r.usage&&useon){prev=last;last=r;drawuse()}if(useon)ut=setTimeout(useloop,prev?5000:2500)})}
-function drawuse(){$('ub').textContent=t(useon?'stop':'show');$('ub').setAttribute('aria-expanded',useon);var b=$('us');b.hidden=!useon;if(!useon)return;b.textContent='';b.appendChild(el('p','mute',t('usep')));
+function drawuse(){var b=$('us');if(!useon)return;b.textContent='';b.appendChild(el('p','mute',t('usep')));
  if(!prev||!last){b.appendChild(el('p','',t('measuring')));return}
  var dt=Math.max(.5,last.at-prev.at),old={},td=0,tu=0;prev.usage.forEach(function(x){old[x.mac]=x});
  var l=last.usage.map(function(x){var o=old[x.mac]||{down:0,up:0};if(!old[x.mac]&&x.down+x.up>0)o={down:x.down,up:x.up};return{x:x,d:Math.max(0,x.down-o.down)/dt,u:Math.max(0,x.up-o.up)/dt}});
@@ -716,7 +783,29 @@ function drawuse(){$('ub').textContent=t(useon?'stop':'show');$('ub').setAttribu
   n.appendChild(el('strong','',x.who||x.name||t('device')));n.appendChild(el('div','mute',(x.who?(x.name||t('device'))+' - ':'')+t('sofar',size(x.down+x.up))+(x.kind=='code'?'':' - '+t(x.kind+'k'))));g.appendChild(n);
   var v=el('div');[['dn',a.d],['upl',a.u]].forEach(function(p){var w=el('div');w.appendChild(el('span','mute',t(p[0])+' '));w.appendChild(el('span','num',rate(p[1])));v.appendChild(w)});g.appendChild(v);r.appendChild(g);
   var bar=el('div','bar');bar.style.width=Math.max(1,Math.round((a.d+a.u)/top*100))+'%';r.appendChild(bar);r.appendChild(addr(x));b.appendChild(r)})}
-$('ub').onclick=function(){useon=!useon;prev=last=null;drawuse();useloop()};
+/* tabs */
+var tab='people';try{tab=sessionStorage.getItem('wgtab')||tab}catch(e){}
+function drawtabs(){var l=['people','usage','guests'].concat(st.owner?['devices']:[],['settings']),n=$('tabs');if(l.indexOf(tab)<0)tab='people';n.textContent='';
+ l.forEach(function(k){var on=k==tab,b=el('button','',t('tab_'+k));b.type='button';b.id='t_'+k;b.setAttribute('role','tab');b.setAttribute('aria-selected',on);b.setAttribute('aria-controls','p_'+k);b.tabIndex=on?0:-1;if(k=='guests'&&st.guests.length)b.appendChild(el('span','badge',st.guests.length));b.onclick=function(){pick(k)};n.appendChild(b)});
+ ['people','usage','guests','devices','settings'].forEach(function(k){$('p_'+k).hidden=k!=tab});
+ var u=tab=='usage';if(u!=useon){useon=u;prev=last=null;useloop();loadboard()}}
+function pick(k){tab=k;try{sessionStorage.setItem('wgtab',k)}catch(e){}err('');draw()}
+$('tabs').onkeydown=function(e){var d=e.key=='ArrowRight'?1:e.key=='ArrowLeft'?-1:0;if(!d)return;if(lang=='ar')d=-d;var l=[].slice.call(this.children),i=l.findIndex(function(b){return b.id=='t_'+tab}),b=l[(i+d+l.length)%l.length].id;$(b).click();$(b).focus()};
+$('nb').onclick=function(){var o=$('cf').classList.toggle('open');this.setAttribute('aria-expanded',o);if(o)$('n').focus()};
+/* who used how much */
+var days=7,kind='both',brd=null,bt,asked0=0;
+function loadboard(){clearTimeout(bt);if(!useon)return;var n=++asked0;api({action:'board',days:days,tz:-new Date().getTimezoneOffset()}).then(function(r){if(n!=asked0)return;if(r.board){brd=r;drawboard()}if(useon)bt=setTimeout(loadboard,60000)})}
+function seg(id,l,cur,fn){var b=$(id);b.textContent='';l.forEach(function(x){var c=el('button','',t(x[1]));c.type='button';c.setAttribute('aria-pressed',x[0]===cur);c.onclick=function(){fn(x[0])};b.appendChild(c)})}
+function drawboard(){if(!useon)return;seg('bd',[[1,'d1'],[7,'d7'],[30,'d30'],[0,'d0']],days,function(v){days=v;brd=null;drawboard();loadboard()});seg('bm',[['both','both'],['down','dn'],['up','upl']],kind,function(v){kind=v;drawboard()});
+ var b=$('bl');b.textContent='';$('bs').textContent='';if(!brd){b.appendChild(el('p','mute',t('loading')));return}
+ var val=function(x){return kind=='both'?x.down+x.up:x[kind]},l=brd.board.filter(function(x){return val(x)>0}).sort(function(a,c){return val(c)-val(a)}),ppl=l.filter(function(x){return x.kind=='code'}),oth=l.filter(function(x){return x.kind!='code'}),sum=0;l.forEach(function(x){sum+=val(x)});
+ $('bs').textContent=t('since',new Date(brd.since*1000).toLocaleDateString(lang=='ar'?'ar-IQ':'en-GB',{day:'numeric',month:'long',year:'numeric'}));
+ if(!l.length){b.appendChild(el('p','mute',t('noboard')));return}
+ b.appendChild(el('strong','',t('total',size(sum))));var top=val(l[0]);
+ function put(x,i){var r=el('div','dev rank'),g=el('div','grow'),h=el('div','row');r.appendChild(el('span','pos'+(i<3?' top':''),i==null?'':i+1));h.appendChild(el('strong','grow',x.kind=='guests'?t('tab_guests'):x.name));h.appendChild(el('span','num',size(val(x))));g.appendChild(h);
+  if(kind=='both'){var m=el('div','mute split');m.appendChild(el('span','',t('dn')+' '+size(x.down)));m.appendChild(el('span','',t('upl')+' '+size(x.up)));g.appendChild(m)}
+  var w=el('div','bar');w.style.width=Math.max(1,Math.round(val(x)/top*100))+'%';g.appendChild(w);r.appendChild(g);b.appendChild(r)}
+ ppl.forEach(put);var z=st.codes.length-ppl.length;if(z>0)b.appendChild(el('p','mute',t('unused',z)));if(oth.length){b.appendChild(el('h3','',t('others')));oth.forEach(function(x){put(x,null)})}}
 var asked={},title=document.title;
 function incoming(l){l=l||[];st.requests=l;document.title=(l.length?'('+l.length+') ':'')+title;var b=$('rqs');b.hidden=!l.length;b.textContent='';if(l.length)b.appendChild(el('strong','',t('reqs')));
  l.forEach(function(x){var r=el('div','dev row'),g=el('div','grow');g.appendChild(el('strong','',x.name||x.host||t('device')));g.appendChild(addr(x));r.appendChild(g);r.appendChild(btn(t('answer'),function(){return answer(x)}));b.appendChild(r)});
@@ -976,6 +1065,17 @@ case 'usage': {
 			down: down[ip] || 0, up: up[ip] || 0 });
 	}
 	reply({ at: c[0] + c[1] / 1000000000.0, usage: r });
+}
+case 'board': {   // who used how much: days = 1, 7, 30, or 0 for everything
+	let tz = q.tz;   // so that "today" starts at the owner's midnight, whatever the router's time zone
+	if (owner && type(tz) == 'int' && tz >= -840 && tz <= 840 && tz != (db.tz || 0)) { db.tz = tz; g.save(); }
+	let b = g.board(max(0, min(31, int(q.days) || 0))), r = [];
+	for (let id, v in b.sum) {
+		let c = db.codes[id], w = db.always[id];
+		if (c || id == 'guests' || (w && owner))
+			push(r, { id: id, name: c ? c.name : w || '', kind: c ? 'code' : w ? 'always' : 'guests', down: v[0], up: v[1] });
+	}
+	reply({ board: r, since: b.since });
 }
 case 'requests':
 	reply({ requests: asking() });

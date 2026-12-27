@@ -35,6 +35,7 @@ ok('admin list needs login',api('A',action='list').get('error')=='signin')
 ok('wrong admin password',api('A',action='adminlogin',user='admin',**{P:'x'}).get('error')=='wrong')
 r=api('A',action='adminlogin',user='Admin',**{P:'ownerpass1'});O=r.get('ck');ok('owner login',bool(O),r)
 r=api('A',O,action='list');ok('owner list',r.get('owner') is True and len(r['waiting'])==3,r)
+api('A',O,action='board',days=1,tz=180)
 r=api('A',O,action='create',name='علي',limit=2);ok('create',len(r.get('created',{}).get('code',''))==8,r);code=r['created']['code'];cid=r['codes'][0]['id']
 ok('duplicate code refused',api('A',O,action='create',name='x',limit=1,code=code).get('error')=='codeused')
 ar=''.join(chr(0x660+int(d)) for d in code)
@@ -78,6 +79,14 @@ api('A',O,action='update',id=cid,paused=False);online('B');time.sleep(6);ok('res
 u0={x['mac']:x for x in api('A',O,action='usage').get('usage',[])}
 sh('B','curl','-s','-o','/dev/null','http://9.9.9.9/big');r=api('A',O,action='usage');u1={x['mac']:x for x in r.get('usage',[])}
 ok('usage counts the download',5000000<=u1.get(B,{}).get('down',0)-u0.get(B,{}).get('down',0)<6000000 and u1[B]['who']=='علي' and u1[B]['up']<1000000,r)
+BO=lambda ck=O,**k:{x['id']:x for x in api('A',ck,action='board',**{**dict(days=1,tz=180),**k}).get('board',[])}
+b0=BO();sh('B','curl','-s','-o','/dev/null','http://9.9.9.9/big');b1=BO();dl=lambda a,b:b[cid]['down']-a[cid]['down'];ok('board adds the download to the person',5000000<=dl(b0,b1)<6000000 and b1[cid]['name']=='علي',b1)
+ok('board does not count twice',dl(b1,BO())==0);ok('board all periods agree',BO(days=0)[cid]['down']==BO(days=7)[cid]['down']==b1[cid]['down'])
+sh('R','wifigate','start','br-lan');online('B');time.sleep(6);sh('B','curl','-s','-o','/dev/null','http://9.9.9.9/big');b2=BO();ok('board survives a restart of the service',5000000<=dl(b1,b2)<6000000,b2)
+sh('R','ucode','-e','import * as g from "/usr/share/wifigate/lib.uc"; g.init(); g.keeptotals(); g.done();');os.remove('/tmp/wifigate/use.json');sh('R','sh','-c','echo; nft flush set inet wifigate down; nft flush set inet wifigate up')
+b3=BO();ok('board survives a power cut',b3[cid]['down']==b2[cid]['down'],b3);ok('board needs login',api('D',action='board').get('error')=='signin')
+u=json.load(open('/tmp/wifigate/use.json'));d0=max(u['days'],key=int);u['days'][str(int(d0)-3)]={cid:[1000,10]};u['days'][str(int(d0)-60)]={cid:[1,1]};u['all']['gone']=[1,1];json.dump(u,open('/tmp/wifigate/use.json','w'))
+ok('board periods',BO(days=7)[cid]['down']-BO()[cid]['down']==1000);sh('R','ucode','-e','import * as g from "/usr/share/wifigate/lib.uc"; g.init(); g.keeptotals(); g.done();');u=json.load(open('/etc/wifigate/usage.json'));ok('old days and deleted people are cleaned',len(u['days'])==2 and 'gone' not in u['all'],u)
 api('C',action='login',code=new);ok('two on',online('B') and online('C'));api('A',O,action='update',id=cid,limit=1);ok('lower limit cuts one',online('B')!=online('C'))
 api('A',O,action='addalways',mac='02-00-00-00-00-04',name='TV');ok('always allowed',online('D'));api('A',O,action='delalways',mac='02:00:00:00:00:04');ok('always removed',not online('D'))
 api('A',O,action='update',id=cid,limit=3);r=api('A',O,action='assign',mac='02:00:00:00:00:04',id=cid);ok('give device to person',online('D') and any(d['mac'].endswith('04') for c in r['codes'] for d in c['devices']),r)

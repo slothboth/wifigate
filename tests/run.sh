@@ -13,6 +13,7 @@ mkdir -p /etc/wifigate /tmp/wifigate /usr/share/wifigate
 cp "$F/usr/sbin/wifigate" /usr/sbin/wifigate
 echo '{}' > /etc/wifigate/data.json
 for f in fails sessions last requests; do echo '{}' > /tmp/wifigate/$f.json; done
+rm -f /etc/wifigate/usage.json /tmp/wifigate/use.json
 printf '1 02:00:00:00:00:01 192.168.11.101 iPhone *\n1 02:00:00:00:00:02 192.168.11.102 Laptop *\n1 02:00:00:00:00:04 192.168.11.104 * *\n' > /tmp/dhcp.leases
 echo INTERNET > "$W/index.html"; echo INTERNET > "$W/generate_204"; head -c 5000000 /dev/zero > "$W/big"
 for p in 80 443; do ip netns exec I python3 -m http.server $p -d "$W" >/dev/null 2>&1 & done

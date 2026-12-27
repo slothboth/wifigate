@@ -316,6 +316,62 @@ function devlist(id, self) {
 	return sort(r, (a, b) => (b.self - a.self) || (b.online - a.online) || (b.last - a.last));
 }
 
+// ---------- totals per person ----------
+// use.json in memory: { prev: last counter reading, days: { day: { id: [down, up] } }, all: { id: [down, up] }, since }
+// id is a person, the MAC of an always allowed device, or "guests". Copied to storage now and then.
+
+function today() { return int((time() + (db.tz || 0) * 60) / DAY); }
+
+function totals() {
+	let u = readjson(RUN + '/use.json', null) || readjson(CONF + '/usage.json', null) || {};
+	u.prev ??= {};
+	u.days ??= {};
+	u.all ??= {};
+	u.since ??= time();
+	return u;
+}
+
+function account() {
+	let u = totals(), ips = addresses(), at = {}, now = time(), day = '' + today();
+	for (let m, ip in ips) at[ip] = m;
+	for (let i, set in ['down', 'up']) {
+		let cur = counted(set), prev = u.prev[set] || {};
+		for (let ip, b in cur) {
+			let n = b >= (prev[ip] || 0) ? b - (prev[ip] || 0) : b, m = at[ip];
+			if (!n || !m) continue;
+			let c = db.devices[m]?.code;
+			let id = db.always[m] ? m : db.codes[c] ? c : db.guests[m]?.end > now - 120 ? 'guests' : null;
+			if (!id) continue;
+			u.days[day] ??= {};
+			for (let t in [u.days[day], u.all]) { t[id] ??= [0, 0]; t[id][i] += n; }
+		}
+		u.prev[set] = cur;
+	}
+	writejson(RUN + '/use.json', u);
+	return u;
+}
+
+function keeptotals() {
+	let u = account(), old = today() - 31;
+	for (let d in keys(u.days)) if (int(d) < old) delete u.days[d];
+	for (let t in [u.all, ...values(u.days)])
+		for (let id in keys(t)) if (id != 'guests' && !db.codes[id] && !db.always[id]) delete t[id];
+	writejson(RUN + '/use.json', u);
+	writejson(CONF + '/usage.json', { days: u.days, all: u.all, since: u.since });
+	system('sync');
+}
+
+// the firewall counters start from zero again
+function recount() { let u = totals(); u.prev = {}; writejson(RUN + '/use.json', u); }
+
+function board(days) {
+	let u = account(), r = {}, first = today() - days + 1;
+	if (!days) return { since: u.since, sum: u.all };
+	for (let d, x in u.days)
+		if (int(d) >= first) for (let id, v in x) { r[id] ??= [0, 0]; r[id][0] += v[0]; r[id][1] += v[1]; }
+	return { since: u.since, sum: r };
+}
+
 // ---------- passwords ----------
 
 function hash(salt, pw) {
@@ -345,4 +401,4 @@ function checkpw(user, pw) {
 
 export { CONF, RUN, DAY, init, save, done, readjson, writejson, sh, ismac, members, counted, nftset, cut, ruleset, startguest, endguest,
 	lastseen, dhcp, addresses, mac_of, clean, normcode, random_bytes, hex, newcode, find_code, bound, drop, admit,
-	enforce, bind, forget, devlist, setpw, checkpw };
+	enforce, bind, forget, account, keeptotals, recount, board, devlist, setpw, checkpw };
