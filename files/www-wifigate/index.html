@@ -6,17 +6,22 @@
 <div id="gb" class="card" hidden><strong data-t="gh"></strong><p id="gp" class="mute"></p><button type="button" class="main" id="gg" data-t="gb"></button></div>
 <p id="rw" class="tip" role="status" hidden></p>
 <section id="fr" hidden><h1 id="frh"></h1><div class="card made"><div class="big" id="frc"></div><div id="frb"></div></div><p data-t="freshp"></p><button type="button" class="main" id="frs" data-t="savedb"></button></section>
-<p class="err" id="e" role="alert"></p>
+<p class="err" id="e" role="alert"></p><p id="ah" class="tip" role="status" data-t="closeit" hidden></p>
 <section id="s" hidden><h1 id="h"></h1><p id="n" class="mute"></p><button type="button" class="main" id="go2" data-t="cont" hidden></button><div id="nc" class="card made" hidden><div data-t="newis"></div><div class="big" id="ncv"></div></div><div id="tip" class="tip" data-t="tip" hidden></div><div id="ds" hidden><h2 data-t="yours"></h2><div class="card" id="d"></div><div id="x"></div></div></section>
 </main><script>
 var st;
 /* the sign-in window of iPhones rechecks the internet only when a new page opens */
 var ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1),popup=ios&&!/Safari\//.test(navigator.userAgent);
-function leave(){location.href=ios?'http://captive.apple.com/hotspot-detect.html':'http://connectivitycheck.gstatic.com/generate_204'}
+/* Android rechecks when a page opens too, but an empty 204 answer opens nothing, so open this page again */
+var droid=/Android/.test(navigator.userAgent),step=+((/[?&]ok=(\d)/.exec(location.search)||[])[1]||0),again;popup=popup||droid;
+function leave(){if(droid)location.replace('/?ok='+(step%8+1));else location.href='http://captive.apple.com/hotspot-detect.html'}
+/* the first recheck can come too early, so repeat it twice, unless the person is using the page */
+function recheck(){if(droid&&step&&step<3&&st&&!st.fresh&&/^(online|guest|always)$/.test(st.state))again=setTimeout(leave,3500)}
+document.addEventListener('pointerdown',function(){clearTimeout(again)});
 function err(k){$('e').textContent=k?t(k):''}
 function show(r){if(r.error){err(r.error);if(r.error=='signin'){st={state:'new'};draw()}return}err('');st=r;draw()}
 function run(o){return api(o).then(show)}
-function draw(){if(!st)return;var s=st.state,l=st.devices||[];var open=s=='new'||s=='guest';$('gi').hidden=s!='guest';if(s=='guest'){$('gl').textContent=t('gleft',dur(st.left));$('gc').hidden=!popup}$('gb').hidden=s!='new'||!st.guest;if(st.guest){$('gp').textContent=st.guest=='yes'?t('gp',dur(st.minutes*60)):st.guest=='used'?t('gused',dur(st.again)):t('gfull');$('gg').hidden=st.guest!='yes'}$('f').hidden=!(open||s=='unknown'||s=='paused');$('s').hidden=!$('f').hidden||!!st.fresh;$('rq').hidden=!open||!!st.ask;$('rw').hidden=!open||!st.ask;if(st.ask)$('rw').textContent=t(st.ask=='refused'?'refused':'waitingp');$('fr').hidden=!st.fresh;poll();if(st.fresh){$('frh').textContent=t('freshh',st.name);$('frc').textContent=st.fresh;$('frb').textContent='';$('frb').appendChild(btn(t('copy'),function(){copyfrom($('frc'),this)}));return}
+function draw(){if(!st)return;var s=st.state,l=st.devices||[];$('ah').hidden=!(droid&&step&&/^(online|guest|always)$/.test(s));var open=s=='new'||s=='guest';$('gi').hidden=s!='guest';if(s=='guest'){$('gl').textContent=t('gleft',dur(st.left));$('gc').hidden=!popup}$('gb').hidden=s!='new'||!st.guest;if(st.guest){$('gp').textContent=st.guest=='yes'?t('gp',dur(st.minutes*60)):st.guest=='used'?t('gused',dur(st.again)):t('gfull');$('gg').hidden=st.guest!='yes'}$('f').hidden=!(open||s=='unknown'||s=='paused');$('s').hidden=!$('f').hidden||!!st.fresh;$('rq').hidden=!open||!!st.ask;$('rw').hidden=!open||!st.ask;if(st.ask)$('rw').textContent=t(st.ask=='refused'?'refused':'waitingp');$('fr').hidden=!st.fresh;poll();if(st.fresh){$('frh').textContent=t('freshh',st.name);$('frc').textContent=st.fresh;$('frb').textContent='';$('frb').appendChild(btn(t('copy'),function(){copyfrom($('frc'),this)}));return}
  if(s=='unknown'||s=='paused')err(s);$('go2').hidden=!popup||s=='new'||s=='full'||s=='unknown'||s=='paused';$('nc').hidden=!st.newcode;$('ncv').textContent=st.newcode||'';$('tip').hidden=!st.tip;$('ds').hidden=!l.length;
  if(s=='always'){$('h').textContent=t('always');$('n').textContent='';return}if(s!='online'&&s!='full')return;
  var used=l.filter(function(d){return d.place}).length;$('h').textContent=s=='online'?t('hello',st.name):t('full',st.limit);$('n').textContent=s=='online'?t('count',used,st.limit):t('fullhelp');
@@ -31,5 +36,5 @@ var timer;function poll(){clearTimeout(timer);var w=st&&(st.state=='new'||st.sta
 $('gg').onclick=function(){var b=this;b.disabled=true;run({action:'guest'}).then(function(){b.disabled=false;if(popup&&st&&st.state=='guest')setTimeout(leave,1500)})};$('gc').onclick=leave;
 $('rq').onsubmit=function(ev){ev.preventDefault();var b=this.querySelector('.main');b.disabled=true;run({action:'ask',name:$('yn').value}).then(function(){b.disabled=false})};
 $('frs').onclick=function(){run({action:'saved'}).then(function(){if(popup&&st&&st.state=='online')leave()})};
-function boot(){run({action:'me'})}
+function boot(){run({action:'me'}).then(recheck)}
 </script></body></html>

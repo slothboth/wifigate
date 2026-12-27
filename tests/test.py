@@ -27,6 +27,7 @@ r=sh('A','curl','-s','http://9.9.9.9/').stdout;ok('new device: web page shows si
 r=web('A','http://9.9.9.9/generate_204');ok('phone captive check gets redirected',r.startswith('302'),r)
 r=web('A','http://9.9.9.9:443/');ok('new device: other ports blocked',r.startswith('000'),r)
 r=web('A','http://10.11.12.1/',"%{http_code}");ok('sign-in page opens',r=='200',r)
+r=web('A','http://10.11.12.1/?ok=1',"%{http_code}");ok('Android recheck page opens',r=='200',r)
 r=web('A','http://10.11.12.1/admin/',"%{http_code}");ok('admin page opens',r=='200',r)
 r=web('A','http://10.11.12.1/admin');ok('admin without slash works',r[:3] in('200','301') or r.endswith('/admin/'),r)
 r=api('A',action='me');ok('me=new',r.get('state')=='new',r)

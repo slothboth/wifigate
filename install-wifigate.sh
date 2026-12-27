@@ -596,7 +596,7 @@ var T={
  make:['New code','رمز جديد'],pname:['Person\'s name','اسم الشخص'],limit:['Devices at the same time','عدد الأجهزة في نفس الوقت'],own:['Choose the code yourself (optional)','اختر الرمز بنفسك (اختياري)'],create:['Create code','إنشاء الرمز'],
  madefor:['Code for {a}, {b} devices at the same time','رمز {a}، {b} أجهزة في نفس الوقت'],copy:['Copy','نسخ'],copied:['Copied','تم النسخ'],
  people:['People','الأشخاص'],search:['Search by name or code','بحث بالاسم أو الرمز'],none:['No codes yet. Create the first one above.','لا توجد رموز بعد. أنشئ أول رمز أعلاه.'],nomatch:['No match.','لا توجد نتائج.'],
- using:['{a} of {b} online','{a} من {b} متصل'],by:['Added by {a}','أضافه {a}'],waswith:['Was with {a}.','كان مع {a}.'],putback:['Put back with {a}','إعادة إلى {a}'],private:['Private address: it can change and look like a new device.','عنوان خاص: قد يتغير فيظهر كجهاز جديد.'],
+ using:['{a} of {b} online','{a} من {b} متصل'],by:['Added by {a}','أضافه {a}'],closeit:['You are connected. If this window stays open, you can close it.','أنت متصل. إذا بقيت هذه النافذة مفتوحة فيمكنك إغلاقها.'],waswith:['Was with {a}.','كان مع {a}.'],putback:['Put back with {a}','إعادة إلى {a}'],private:['Private address: it can change and look like a new device.','عنوان خاص: قد يتغير فيظهر كجهاز جديد.'],
  why_self:['Signed out on the device itself,','سجّل الخروج من الجهاز نفسه،'],why_person:['Signed out from "{a}" with the same code,','سُجّل خروجه من "{a}" بنفس الرمز،'],why_newcode:['The code was changed by "{a}",','غيّر "{a}" الرمز،'],why_deleted:['The person was deleted by "{a}",','حذف "{a}" هذا الشخص،'],why_admin:['Removed by admin "{a}",','أزاله المشرف "{a}"،'],why_many:['Removed because the person has too many devices,','أزيل لكثرة أجهزة هذا الشخص،'],why_unused:['Not used for 6 months,','لم يُستخدم منذ 6 أشهر،'],why_guest:['Was a guest, and the time ended','كان ضيفاً وانتهى وقته'],
  byowner:['Added by the owner','أضافه المالك'],notyours:['You can delete only people you added. You can pause this person instead.','يمكنك حذف من أضفتهم فقط. يمكنك إيقاف هذا الشخص بدلاً من ذلك.'],pausedtag:['Paused','متوقف'],nodev:['No devices yet','لا توجد أجهزة بعد'],
  pause:['Pause','إيقاف'],resume:['Resume','تشغيل'],setlimit:['Change limit','تغيير العدد'],replace:['Replace code','استبدال الرمز'],del:['Delete','حذف'],showdev:['Devices ({a})','الأجهزة ({a})'],
@@ -609,7 +609,7 @@ var T={
 };
 WG_EOF
 cat > '/www-wifigate/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css?v=81372b346a"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js?v=81372b346a"></script></head><body><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css?v=313f1459b3"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js?v=313f1459b3"></script></head><body><main>
 <header><strong data-t="title"></strong><button class="link" id="lang" type="button"></button></header>
 <div id="gi" class="card made" hidden><strong data-t="gon"></strong><p id="gl"></p><button type="button" class="main" id="gc" data-t="cont"></button></div>
 <form id="f" hidden><h1 data-t="title"></h1><p data-t="enter"></p><label for="c" data-t="code"></label><input id="c" class="code" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="text" maxlength="40"><button class="main" data-t="go"></button></form>
@@ -617,17 +617,22 @@ cat > '/www-wifigate/index.html' <<'WG_EOF'
 <div id="gb" class="card" hidden><strong data-t="gh"></strong><p id="gp" class="mute"></p><button type="button" class="main" id="gg" data-t="gb"></button></div>
 <p id="rw" class="tip" role="status" hidden></p>
 <section id="fr" hidden><h1 id="frh"></h1><div class="card made"><div class="big" id="frc"></div><div id="frb"></div></div><p data-t="freshp"></p><button type="button" class="main" id="frs" data-t="savedb"></button></section>
-<p class="err" id="e" role="alert"></p>
+<p class="err" id="e" role="alert"></p><p id="ah" class="tip" role="status" data-t="closeit" hidden></p>
 <section id="s" hidden><h1 id="h"></h1><p id="n" class="mute"></p><button type="button" class="main" id="go2" data-t="cont" hidden></button><div id="nc" class="card made" hidden><div data-t="newis"></div><div class="big" id="ncv"></div></div><div id="tip" class="tip" data-t="tip" hidden></div><div id="ds" hidden><h2 data-t="yours"></h2><div class="card" id="d"></div><div id="x"></div></div></section>
 </main><script>
 var st;
 /* the sign-in window of iPhones rechecks the internet only when a new page opens */
 var ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1),popup=ios&&!/Safari\//.test(navigator.userAgent);
-function leave(){location.href=ios?'http://captive.apple.com/hotspot-detect.html':'http://connectivitycheck.gstatic.com/generate_204'}
+/* Android rechecks when a page opens too, but an empty 204 answer opens nothing, so open this page again */
+var droid=/Android/.test(navigator.userAgent),step=+((/[?&]ok=(\d)/.exec(location.search)||[])[1]||0),again;popup=popup||droid;
+function leave(){if(droid)location.replace('/?ok='+(step%8+1));else location.href='http://captive.apple.com/hotspot-detect.html'}
+/* the first recheck can come too early, so repeat it twice, unless the person is using the page */
+function recheck(){if(droid&&step&&step<3&&st&&!st.fresh&&/^(online|guest|always)$/.test(st.state))again=setTimeout(leave,3500)}
+document.addEventListener('pointerdown',function(){clearTimeout(again)});
 function err(k){$('e').textContent=k?t(k):''}
 function show(r){if(r.error){err(r.error);if(r.error=='signin'){st={state:'new'};draw()}return}err('');st=r;draw()}
 function run(o){return api(o).then(show)}
-function draw(){if(!st)return;var s=st.state,l=st.devices||[];var open=s=='new'||s=='guest';$('gi').hidden=s!='guest';if(s=='guest'){$('gl').textContent=t('gleft',dur(st.left));$('gc').hidden=!popup}$('gb').hidden=s!='new'||!st.guest;if(st.guest){$('gp').textContent=st.guest=='yes'?t('gp',dur(st.minutes*60)):st.guest=='used'?t('gused',dur(st.again)):t('gfull');$('gg').hidden=st.guest!='yes'}$('f').hidden=!(open||s=='unknown'||s=='paused');$('s').hidden=!$('f').hidden||!!st.fresh;$('rq').hidden=!open||!!st.ask;$('rw').hidden=!open||!st.ask;if(st.ask)$('rw').textContent=t(st.ask=='refused'?'refused':'waitingp');$('fr').hidden=!st.fresh;poll();if(st.fresh){$('frh').textContent=t('freshh',st.name);$('frc').textContent=st.fresh;$('frb').textContent='';$('frb').appendChild(btn(t('copy'),function(){copyfrom($('frc'),this)}));return}
+function draw(){if(!st)return;var s=st.state,l=st.devices||[];$('ah').hidden=!(droid&&step&&/^(online|guest|always)$/.test(s));var open=s=='new'||s=='guest';$('gi').hidden=s!='guest';if(s=='guest'){$('gl').textContent=t('gleft',dur(st.left));$('gc').hidden=!popup}$('gb').hidden=s!='new'||!st.guest;if(st.guest){$('gp').textContent=st.guest=='yes'?t('gp',dur(st.minutes*60)):st.guest=='used'?t('gused',dur(st.again)):t('gfull');$('gg').hidden=st.guest!='yes'}$('f').hidden=!(open||s=='unknown'||s=='paused');$('s').hidden=!$('f').hidden||!!st.fresh;$('rq').hidden=!open||!!st.ask;$('rw').hidden=!open||!st.ask;if(st.ask)$('rw').textContent=t(st.ask=='refused'?'refused':'waitingp');$('fr').hidden=!st.fresh;poll();if(st.fresh){$('frh').textContent=t('freshh',st.name);$('frc').textContent=st.fresh;$('frb').textContent='';$('frb').appendChild(btn(t('copy'),function(){copyfrom($('frc'),this)}));return}
  if(s=='unknown'||s=='paused')err(s);$('go2').hidden=!popup||s=='new'||s=='full'||s=='unknown'||s=='paused';$('nc').hidden=!st.newcode;$('ncv').textContent=st.newcode||'';$('tip').hidden=!st.tip;$('ds').hidden=!l.length;
  if(s=='always'){$('h').textContent=t('always');$('n').textContent='';return}if(s!='online'&&s!='full')return;
  var used=l.filter(function(d){return d.place}).length;$('h').textContent=s=='online'?t('hello',st.name):t('full',st.limit);$('n').textContent=s=='online'?t('count',used,st.limit):t('fullhelp');
@@ -642,11 +647,11 @@ var timer;function poll(){clearTimeout(timer);var w=st&&(st.state=='new'||st.sta
 $('gg').onclick=function(){var b=this;b.disabled=true;run({action:'guest'}).then(function(){b.disabled=false;if(popup&&st&&st.state=='guest')setTimeout(leave,1500)})};$('gc').onclick=leave;
 $('rq').onsubmit=function(ev){ev.preventDefault();var b=this.querySelector('.main');b.disabled=true;run({action:'ask',name:$('yn').value}).then(function(){b.disabled=false})};
 $('frs').onclick=function(){run({action:'saved'}).then(function(){if(popup&&st&&st.state=='online')leave()})};
-function boot(){run({action:'me'})}
+function boot(){run({action:'me'}).then(recheck)}
 </script></body></html>
 WG_EOF
 cat > '/www-wifigate/admin/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css?v=81372b346a"><script src="/app.js?v=81372b346a"></script></head><body class="admin"><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css?v=313f1459b3"><script src="/app.js?v=313f1459b3"></script></head><body class="admin"><main>
 <header><strong data-t="atitle"></strong><span><button class="link" id="lang" type="button"></button><button class="link" id="out" type="button" data-t="alogout" hidden></button></span></header>
 <form id="lf" hidden><h1 data-t="atitle"></h1><label for="u" data-t="user"></label><input id="u" autocomplete="username" autocapitalize="none" dir="ltr"><label for="p" data-t="pass"></label><input id="p" type="password" autocomplete="current-password" dir="ltr"><button class="main" data-t="login"></button></form>
 <form id="pf" hidden><h1 data-t="changepass"></h1><p data-t="must" id="mustp"></p><label for="po" data-t="oldpass"></label><input id="po" type="password" autocomplete="current-password" dir="ltr"><label for="pn" data-t="newpass"></label><input id="pn" type="password" autocomplete="new-password" dir="ltr"><button class="main" data-t="savepass"></button></form>
