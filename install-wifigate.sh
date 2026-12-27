@@ -546,7 +546,7 @@ var T={
 };
 WG_EOF
 cat > '/www-wifigate/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js"></script></head><body><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css?v=e4c34aecd0"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js?v=e4c34aecd0"></script></head><body><main>
 <header><strong data-t="title"></strong><button class="link" id="lang" type="button"></button></header>
 <div id="gi" class="card made" hidden><strong data-t="gon"></strong><p id="gl"></p><button type="button" class="main" id="gc" data-t="cont"></button></div>
 <form id="f" hidden><h1 data-t="title"></h1><p data-t="enter"></p><label for="c" data-t="code"></label><input id="c" class="code" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="text" maxlength="40"><button class="main" data-t="go"></button></form>
@@ -583,7 +583,7 @@ function boot(){run({action:'me'})}
 </script></body></html>
 WG_EOF
 cat > '/www-wifigate/admin/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css"><script src="/app.js"></script></head><body><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css?v=e4c34aecd0"><script src="/app.js?v=e4c34aecd0"></script></head><body><main>
 <header><strong data-t="atitle"></strong><span><button class="link" id="lang" type="button"></button><button class="link" id="out" type="button" data-t="alogout" hidden></button></span></header>
 <form id="lf" hidden><h1 data-t="atitle"></h1><label for="u" data-t="user"></label><input id="u" autocomplete="username" autocapitalize="none" dir="ltr"><label for="p" data-t="pass"></label><input id="p" type="password" autocomplete="current-password" dir="ltr"><button class="main" data-t="login"></button></form>
 <form id="pf" hidden><h1 data-t="changepass"></h1><p data-t="must" id="mustp"></p><label for="po" data-t="oldpass"></label><input id="po" type="password" autocomplete="current-password" dir="ltr"><label for="pn" data-t="newpass"></label><input id="pn" type="password" autocomplete="new-password" dir="ltr"><button class="main" data-t="savepass"></button></form>

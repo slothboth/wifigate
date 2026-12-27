@@ -1,4 +1,4 @@
-import os
+import os, hashlib
 head=r'''#!/bin/sh
 # WiFi Gate installer for OpenWrt. Run on the router: sh install-wifigate.sh
 # Remove again with: sh install-wifigate.sh remove
@@ -69,9 +69,13 @@ echo "Admin page:  http://10.11.12.1/admin/"
 echo "User page:   http://my.wifi"
 echo "Turn it off: service wifigate stop"
 '''
+# new address for the script and style after every change, so browsers never mix old and new files
+ver=hashlib.sha256(b''.join(open('files/www-wifigate/'+n,'rb').read() for n in('app.js','app.css'))).hexdigest()[:10]
 out=head
 for r,_,fs in sorted(os.walk('files')):
     for f in sorted(fs):
-        p=os.path.join(r,f);s=open(p).read();assert 'WG_EOF' not in s and s.endswith('\n')
+        p=os.path.join(r,f);s=open(p).read()
+        if f.endswith('.html'):s=s.replace('"/app.js"','"/app.js?v=%s"'%ver).replace('"/app.css"','"/app.css?v=%s"'%ver)
+        assert 'WG_EOF' not in s and s.endswith('\n')
         out+="cat > '/%s' <<'WG_EOF'\n%sWG_EOF\n"%(os.path.relpath(p,'files'),s)
 open('install-wifigate.sh','w',newline='\n').write(out+tail)
