@@ -203,6 +203,14 @@ function overview() {
 		let ips = g.addresses();
 		for (let m, n in db.always) push(r.always, { mac: m, ip: ips[m], name: n });
 		r.hidden = length(db.hidden);
+		r.lan = g.lan();
+		r.reserved = [];
+		let names = g.dhcp();
+		for (let h in g.reserved()) {
+			let m = filter(h.macs, x => ips[x])[0] || h.macs[0];
+			push(r.reserved, { mac: h.macs[0], macs: h.macs, ip: h.ip, now: ips[m] || null,
+				name: db.always[m] || db.devices[m]?.name || h.name || names[m]?.host || '', who: db.codes[db.devices[m]?.code]?.name });
+		}
 		r.waiting = [];
 		let l = g.dhcp();
 		for (let m, x in l)
@@ -380,6 +388,16 @@ case 'assign': {   // give a device that cannot type a code to a person
 	g.bind(q.mac, q.id);
 	g.admit(q.mac);
 	finish();
+}
+case 'reserve': {
+	let e = g.reserve(lc(replace(str(q.mac, 30), /-/g, ':')), trim(str(q.ip, 20)), g.clean(q.name, 40));
+	if (e) fail(e);
+	reply(overview());
+}
+case 'unreserve': {
+	let e = g.unreserve(str(q.mac, 30));
+	if (e) fail(e == 'gone' ? 'bad' : e);
+	reply(overview());
 }
 case 'hide':
 	if (!g.ismac(q.mac)) fail('mac');

@@ -145,5 +145,22 @@ for b in('','[]','{"action":["x"]}','{"action":"login","code":{"a":1}}','{"actio
 r=api('A',O,action='create',name='race',limit=1);rc=r['created']['code']
 ps=[subprocess.Popen(['ip','netns','exec',n,'curl','-s','-H','Content-Type: application/json','-d',json.dumps(dict(action='login',code=rc)),'http://10.11.12.1/cgi-bin/api'],env=env,stdout=subprocess.DEVNULL) for n in 'ABD']
 [p.wait() for p in ps];n=sum(map(online,'ABD'));ok('race keeps limit',n==1,n)
+RS=lambda r:{x['ip']:x for x in r.get('reserved',[])};cfg=lambda:open('/etc/config/dhcp').read()
+def rl():
+    try:return len(open('/tmp/dnsmasq.reloads').readlines())
+    except OSError:return 0
+r=api('A',O,action='list');ok('existing reservation is shown',RS(r).get('192.168.11.11',{}).get('macs')==['02:00:00:00:0a:01','02:00:00:00:0a:02'] and r['lan']=={'ip':'192.168.11.1','first':'192.168.11.2','last':'192.168.11.254'},(r.get('reserved'),r.get('lan')))
+rv=lambda m,ip,ck=O,**k:api('A',ck,action='reserve',mac=m,ip=ip,**k)
+r=rv('02-00-00-00-00-02','192.168.11.102',name="My Lap'top; reboot");ok('reserve current address',RS(r)['192.168.11.102']['now']=='192.168.11.102' and "'My-Lap-top-reboot'" in cfg() and rl()==1,(r,cfg()))
+r=rv(B,'192.168.11.20');ok('change it',RS(r).get('192.168.11.20',{}).get('now')=='192.168.11.102' and '192.168.11.102' not in RS(r) and rl()==2,r)
+rv(B,'192.168.11.20');ok('no change, no restart',rl()==2)
+r=rv('02:00:00:00:0b:01','192.168.11.30',name='تلفاز');ok('Arabic name left out of router settings','192.168.11.30' in RS(r) and 'تلفاز' not in cfg(),r)
+for ip in('192.168.11.1','192.168.11.0','192.168.11.255','192.168.12.5','8.8.8.8','192.168.11.300','192.168.11.05','x',"1.1.1.1'; reboot",''):ok('refused address '+ip,rv('02:00:00:00:0b:02',ip).get('error')=='ipbad')
+ok('reserved twice refused',rv('02:00:00:00:0b:02','192.168.11.11').get('error')=='iptaken');ok('address in use refused',rv('02:00:00:00:0b:02','192.168.11.101').get('error')=='ipused')
+ok('bad mac refused',rv("02:00';reboot",'192.168.11.40').get('error')=='mac');ok('nothing written by refused ones',cfg().count('config host')==3 and rl()==3,cfg())
+r=rv('02:00:00:00:0a:02','192.168.11.12');ok('editing keeps both MACs',len(RS(r)['192.168.11.12']['macs'])==2,r)
+r=api('A',O,action='unreserve',mac=B);ok('remove',set(RS(r))=={'192.168.11.12','192.168.11.30'} and "config dhcp 'lan'" in cfg(),r);ok('remove unknown',api('A',O,action='unreserve',mac=B).get('error')=='bad')
+ok('reserving needs login',api('D',action='reserve',mac=B,ip='192.168.11.50').get('error')=='signin')
+if S:ok('sub-admin cannot reserve',rv(B,'192.168.11.50',S).get('error') in('denied','signin') and 'reserved' not in api('D',S,action='list'))
 sh('R','wifigate','stop');ok('turning it off opens the internet',online('C') and online('A'))
 print('failures:',bad)

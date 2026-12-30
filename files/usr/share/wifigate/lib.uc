@@ -316,6 +316,82 @@ function devlist(id, self) {
 	return sort(r, (a, b) => (b.self - a.self) || (b.online - a.online) || (b.last - a.last));
 }
 
+// ---------- reserved addresses ----------
+// These are the router's own static leases (/etc/config/dhcp), the same list LuCI shows.
+
+function ipnum(s) {
+	let p = type(s) == 'string' ? match(s, /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/) : null, n = 0;
+	if (!p) return null;
+	for (let i = 1; i <= 4; i++) {
+		if (+p[i] > 255 || (length(p[i]) > 1 && substr(p[i], 0, 1) == '0')) return null;
+		n = n * 256 + int(p[i]);
+	}
+	return n;
+}
+function ipstr(n) { return sprintf('%d.%d.%d.%d', n >> 24 & 255, n >> 16 & 255, n >> 8 & 255, n & 255); }
+
+// the home network: { ip: router, first, last }
+function lan() {
+	let dev = trim(sh('uci -q get network.lan.device')) || 'br-lan';
+	if (!match(dev, /^[A-Za-z0-9_.-]+$/)) return null;
+	for (let l in split(sh('ip -4 -o addr show dev ' + dev), '\n')) {
+		let x = match(l, /inet ([0-9.]+)\/([0-9]+)/), n = ipnum(x?.[1]), bits = int(x?.[2] || 0);
+		if (n == null || bits < 8 || bits > 30) continue;
+		let size = 1 << (32 - bits), net = n - n % size;
+		return { ip: x[1], first: ipstr(net + (n == net + 1 ? 2 : 1)), last: ipstr(net + size - 2) };
+	}
+	return null;
+}
+
+function reserved() {
+	let s = {};
+	for (let l in split(sh('uci -q -X show dhcp'), '\n')) {
+		let x = match(l, /^dhcp\.([A-Za-z0-9_]+)=host$/);
+		if (x) { s[x[1]] = { id: x[1], macs: [], ip: '', name: '' }; continue; }
+		x = match(l, /^dhcp\.([A-Za-z0-9_]+)\.(mac|ip|name)=(.*)$/);
+		if (!x || !s[x[1]]) continue;
+		let v = replace(x[3], /'/g, '');
+		if (x[2] == 'mac') s[x[1]].macs = filter(split(lc(v), /[ \t]+/), ismac);
+		else s[x[1]][x[2]] = v;
+	}
+	return filter(values(s), h => length(h.macs) && ipnum(h.ip) != null);
+}
+
+function dhcpsave(cmds) {
+	for (let c in cmds)
+		if (system('uci -q ' + c) != 0) { system('uci -q revert dhcp'); return 'bad'; }
+	if (system('uci -q commit dhcp') != 0) { system('uci -q revert dhcp'); return 'bad'; }
+	system('sync; /etc/init.d/dnsmasq reload >/dev/null 2>&1');
+	return null;
+}
+
+// Returns null when done, or why not
+function reserve(mac, ip, name) {
+	let n = ipnum(ip), net = lan(), all = reserved(), old = null;
+	if (!ismac(mac)) return 'mac';
+	if (!net) return 'bad';
+	if (n == null || n < ipnum(net.first) || n > ipnum(net.last) || ip == net.ip) return 'ipbad';
+	for (let h in all) if (mac in h.macs) old = h;
+	for (let h in all) if (h != old && h.ip == ip) return 'iptaken';
+	// the router does not hand out an address that someone else still holds
+	for (let m, x in addresses()) if (x == ip && m != mac && !(old && m in old.macs)) return 'ipused';
+	if (old) return old.ip == ip ? null : dhcpsave([ sprintf("set dhcp.%s.ip='%s'", old.id, ip) ]);
+	if (length(all) >= 250) return 'many';
+	let id = trim(sh('uci -q add dhcp host'));
+	if (!match(id, /^[A-Za-z0-9_]+$/)) return 'bad';
+	// the router needs a plain unique computer name; others (Arabic for example) are left out
+	let host = replace(replace(type(name) == 'string' ? name : '', /[^A-Za-z0-9]+/g, '-'), /^-+|-+$/g, '');
+	host = replace(substr(host, 0, 30), /-+$/, '');
+	let cmds = [ sprintf("set dhcp.%s.mac='%s'", id, mac), sprintf("set dhcp.%s.ip='%s'", id, ip) ];
+	if (match(host, /[A-Za-z]/) && !length(filter(all, h => lc(h.name) == lc(host)))) push(cmds, sprintf("set dhcp.%s.name='%s'", id, host));
+	return dhcpsave(cmds);
+}
+
+function unreserve(mac) {
+	for (let h in reserved()) if (mac in h.macs) return dhcpsave([ 'delete dhcp.' + h.id ]);
+	return 'gone';
+}
+
 // ---------- totals per person ----------
 // use.json in memory: { prev: last counter reading, days: { day: { id: [down, up] } }, all: { id: [down, up] }, since }
 // id is a person, the MAC of an always allowed device, or "guests". Copied to storage now and then.
@@ -401,4 +477,4 @@ function checkpw(user, pw) {
 
 export { CONF, RUN, DAY, init, save, done, readjson, writejson, sh, ismac, members, counted, nftset, cut, ruleset, startguest, endguest,
 	lastseen, dhcp, addresses, mac_of, clean, normcode, random_bytes, hex, newcode, find_code, bound, drop, admit,
-	enforce, bind, forget, account, keeptotals, recount, board, devlist, setpw, checkpw };
+	enforce, bind, forget, lan, reserved, reserve, unreserve, account, keeptotals, recount, board, devlist, setpw, checkpw };

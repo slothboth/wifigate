@@ -476,6 +476,82 @@ function devlist(id, self) {
 	return sort(r, (a, b) => (b.self - a.self) || (b.online - a.online) || (b.last - a.last));
 }
 
+// ---------- reserved addresses ----------
+// These are the router's own static leases (/etc/config/dhcp), the same list LuCI shows.
+
+function ipnum(s) {
+	let p = type(s) == 'string' ? match(s, /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/) : null, n = 0;
+	if (!p) return null;
+	for (let i = 1; i <= 4; i++) {
+		if (+p[i] > 255 || (length(p[i]) > 1 && substr(p[i], 0, 1) == '0')) return null;
+		n = n * 256 + int(p[i]);
+	}
+	return n;
+}
+function ipstr(n) { return sprintf('%d.%d.%d.%d', n >> 24 & 255, n >> 16 & 255, n >> 8 & 255, n & 255); }
+
+// the home network: { ip: router, first, last }
+function lan() {
+	let dev = trim(sh('uci -q get network.lan.device')) || 'br-lan';
+	if (!match(dev, /^[A-Za-z0-9_.-]+$/)) return null;
+	for (let l in split(sh('ip -4 -o addr show dev ' + dev), '\n')) {
+		let x = match(l, /inet ([0-9.]+)\/([0-9]+)/), n = ipnum(x?.[1]), bits = int(x?.[2] || 0);
+		if (n == null || bits < 8 || bits > 30) continue;
+		let size = 1 << (32 - bits), net = n - n % size;
+		return { ip: x[1], first: ipstr(net + (n == net + 1 ? 2 : 1)), last: ipstr(net + size - 2) };
+	}
+	return null;
+}
+
+function reserved() {
+	let s = {};
+	for (let l in split(sh('uci -q -X show dhcp'), '\n')) {
+		let x = match(l, /^dhcp\.([A-Za-z0-9_]+)=host$/);
+		if (x) { s[x[1]] = { id: x[1], macs: [], ip: '', name: '' }; continue; }
+		x = match(l, /^dhcp\.([A-Za-z0-9_]+)\.(mac|ip|name)=(.*)$/);
+		if (!x || !s[x[1]]) continue;
+		let v = replace(x[3], /'/g, '');
+		if (x[2] == 'mac') s[x[1]].macs = filter(split(lc(v), /[ \t]+/), ismac);
+		else s[x[1]][x[2]] = v;
+	}
+	return filter(values(s), h => length(h.macs) && ipnum(h.ip) != null);
+}
+
+function dhcpsave(cmds) {
+	for (let c in cmds)
+		if (system('uci -q ' + c) != 0) { system('uci -q revert dhcp'); return 'bad'; }
+	if (system('uci -q commit dhcp') != 0) { system('uci -q revert dhcp'); return 'bad'; }
+	system('sync; /etc/init.d/dnsmasq reload >/dev/null 2>&1');
+	return null;
+}
+
+// Returns null when done, or why not
+function reserve(mac, ip, name) {
+	let n = ipnum(ip), net = lan(), all = reserved(), old = null;
+	if (!ismac(mac)) return 'mac';
+	if (!net) return 'bad';
+	if (n == null || n < ipnum(net.first) || n > ipnum(net.last) || ip == net.ip) return 'ipbad';
+	for (let h in all) if (mac in h.macs) old = h;
+	for (let h in all) if (h != old && h.ip == ip) return 'iptaken';
+	// the router does not hand out an address that someone else still holds
+	for (let m, x in addresses()) if (x == ip && m != mac && !(old && m in old.macs)) return 'ipused';
+	if (old) return old.ip == ip ? null : dhcpsave([ sprintf("set dhcp.%s.ip='%s'", old.id, ip) ]);
+	if (length(all) >= 250) return 'many';
+	let id = trim(sh('uci -q add dhcp host'));
+	if (!match(id, /^[A-Za-z0-9_]+$/)) return 'bad';
+	// the router needs a plain unique computer name; others (Arabic for example) are left out
+	let host = replace(replace(type(name) == 'string' ? name : '', /[^A-Za-z0-9]+/g, '-'), /^-+|-+$/g, '');
+	host = replace(substr(host, 0, 30), /-+$/, '');
+	let cmds = [ sprintf("set dhcp.%s.mac='%s'", id, mac), sprintf("set dhcp.%s.ip='%s'", id, ip) ];
+	if (match(host, /[A-Za-z]/) && !length(filter(all, h => lc(h.name) == lc(host)))) push(cmds, sprintf("set dhcp.%s.name='%s'", id, host));
+	return dhcpsave(cmds);
+}
+
+function unreserve(mac) {
+	for (let h in reserved()) if (mac in h.macs) return dhcpsave([ 'delete dhcp.' + h.id ]);
+	return 'gone';
+}
+
 // ---------- totals per person ----------
 // use.json in memory: { prev: last counter reading, days: { day: { id: [down, up] } }, all: { id: [down, up] }, since }
 // id is a person, the MAC of an always allowed device, or "guests". Copied to storage now and then.
@@ -561,7 +637,7 @@ function checkpw(user, pw) {
 
 export { CONF, RUN, DAY, init, save, done, readjson, writejson, sh, ismac, members, counted, nftset, cut, ruleset, startguest, endguest,
 	lastseen, dhcp, addresses, mac_of, clean, normcode, random_bytes, hex, newcode, find_code, bound, drop, admit,
-	enforce, bind, forget, account, keeptotals, recount, board, devlist, setpw, checkpw };
+	enforce, bind, forget, lan, reserved, reserve, unreserve, account, keeptotals, recount, board, devlist, setpw, checkpw };
 WG_EOF
 cat > '/www-wifigate/app.css' <<'WG_EOF'
 :root{color-scheme:light dark;--bg:#f3f5f4;--card:#fff;--ink:#17211d;--mute:#5a6963;--line:#d9e0dd;--main:#0b6b50;--on:#fff;--bad:#b3261e;--soft:#e4f1ec;--warn:#fff3d6;--wink:#5c4300}
@@ -589,6 +665,10 @@ input[type=checkbox]{width:24px;min-height:24px;height:24px;margin:0;accent-colo
 .ask{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}.ask .card{width:100%;max-width:420px;margin:0;overflow-wrap:anywhere}.ask .acts button{flex:1;margin-top:8px;width:auto}
 .num{direction:ltr;unicode-bidi:isolate;font-weight:600;white-space:nowrap}.bar{height:6px;border-radius:3px;background:var(--main);margin-top:6px;min-width:2px}
 /* admin tabs */
+.fixip{font-size:18px}#rb{margin:0 0 4px}#rl .grow{flex-basis:100%}#rl .tip{margin:8px 0;padding:8px 12px;font-size:15px}
+@media(max-width:959px){#p_devices[data-s=wait]>section:not(.s_wait),#p_devices[data-s=always]>section:not(.s_always),#p_devices[data-s=res]>section:not(.s_res){display:none}#ds{margin-top:14px}}
+[dir=rtl] .fixip{text-align:right}
+@media(min-width:960px){.seg.narrow{display:none}#rb{width:auto}#rl .grow{flex-basis:140px}}
 #cs .card>.row:first-child{flex-wrap:nowrap}#cs .card>.row:first-child>.grow{flex-basis:0}#wt .grow{flex-basis:100%}#wt .tip{margin:8px 0;padding:8px 12px;font-size:15px}
 #tabs{display:flex;gap:2px;position:sticky;top:0;z-index:5;margin:8px -16px 0;padding:0 8px;background:var(--bg);border-bottom:1px solid var(--line);overflow-x:auto}
 #tabs button{flex:1 0 auto;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:var(--mute);padding:8px 6px;min-height:48px;font-size:15px;white-space:nowrap}#tabs [aria-selected=true]{color:var(--main);border-color:var(--main);font-weight:600}
@@ -668,6 +748,9 @@ var T={
  people:['People','الأشخاص'],search:['Search by name or code','بحث بالاسم أو الرمز'],none:['No codes yet. Create the first one above.','لا توجد رموز بعد. أنشئ أول رمز أعلاه.'],nomatch:['No match.','لا توجد نتائج.'],
  using:['{a} of {b} online','{a} من {b} متصل'],by:['Added by {a}','أضافه {a}'],closeit:['You are connected. If this window stays open, you can close it.','أنت متصل. إذا بقيت هذه النافذة مفتوحة فيمكنك إغلاقها.'],tab_people:['People','الأشخاص'],tab_usage:['Usage','الاستخدام'],tab_guests:['Guests','الضيوف'],tab_devices:['Devices','الأجهزة'],tab_settings:['Settings','الإعدادات'],manage:['Manage','إدارة'],close:['Close','إغلاق'],myacc:['My account','حسابي'],
  boardh:['Who used the most','الأكثر استخداماً'],d1:['Today','اليوم'],d7:['7 days','7 أيام'],d30:['30 days','30 يوماً'],d0:['All','الكل'],both:['Both','المجموع'],loading:['Loading...','جارٍ التحميل...'],since:['Counting since {a}. Amounts only, never websites.','العدّ منذ {a}. الكميات فقط، وليس المواقع.'],noboard:['Nothing counted yet for this period.','لم يُحسب شيء لهذه المدة بعد.'],total:['Total: {a}','المجموع: {a}'],unused:['Used nothing: {a}','لم يستخدموا شيئاً: {a}'],others:['Guests and always allowed devices','الضيوف والأجهزة المسموحة دائماً'],
+ resh:['Reserved addresses','العناوين المحجوزة'],reshelp:['The router always gives these devices the same IP address. This is the same list as Static Leases in OpenWrt.','يعطي الراوتر هذه الأجهزة نفس عنوان IP دائماً. هذه نفس قائمة Static Leases في OpenWrt.'],resadd:['Reserve an address','حجز عنوان'],resip:['IP address','عنوان IP'],resother:['Another device (type its MAC)','جهاز آخر (اكتب عنوان MAC)'],resrange:['Use an address from {a} to {b}.','استخدم عنواناً من {a} إلى {b}.'],resfor:['Address for {a}','عنوان {a}'],chg:['Change','تغيير'],nores:['No reserved addresses yet.','لا توجد عناوين محجوزة بعد.'],resd:['Reserved','محجوز'],
+ resok:['Using it now','يستخدمه الآن'],resmove:['Now on {a}. Moves when it reconnects.','الآن على {a}. ينتقل عند إعادة الاتصال.'],resoff:['Not connected','غير متصل'],resdel:['Remove the reservation {a} for {b}? It keeps its internet, but its address can change.','إزالة حجز {a} للجهاز {b}؟ يبقى الإنترنت يعمل لكن قد يتغير عنوانه.'],respriv:['This device uses a private address. If that changes, the reservation stops working. Turn it off on the device for this Wi-Fi first.','يستخدم هذا الجهاز عنواناً خاصاً. إذا تغيّر يتوقف الحجز. أوقفه على الجهاز لهذه الشبكة أولاً.'],ressaved:['Saved. If the address changed, turn the device\'s Wi-Fi off and on.','تم الحفظ. إذا تغيّر العنوان فأطفئ الواي فاي على الجهاز وشغّله.'],
+ ipbad:['That address does not fit this network. Choose one in the range shown.','هذا العنوان لا يناسب الشبكة. اختر عنواناً ضمن النطاق المعروض.'],iptaken:['That address is already reserved for another device.','هذا العنوان محجوز لجهاز آخر.'],ipused:['Another device has that address now. Choose a different one.','جهاز آخر يستخدم هذا العنوان الآن. اختر عنواناً آخر.'],ds_wait:['No code','بدون رمز'],ds_always:['Always allowed','مسموح دائماً'],ds_res:['Reserved','محجوز'],
  waswith:['Was with {a}.','كان مع {a}.'],putback:['Put back with {a}','إعادة إلى {a}'],private:['Private address: it can change and look like a new device.','عنوان خاص: قد يتغير فيظهر كجهاز جديد.'],
  why_self:['Signed out on the device itself,','سجّل الخروج من الجهاز نفسه،'],why_person:['Signed out from "{a}" with the same code,','سُجّل خروجه من "{a}" بنفس الرمز،'],why_newcode:['The code was changed by "{a}",','غيّر "{a}" الرمز،'],why_deleted:['The person was deleted by "{a}",','حذف "{a}" هذا الشخص،'],why_admin:['Removed by admin "{a}",','أزاله المشرف "{a}"،'],why_many:['Removed because the person has too many devices,','أزيل لكثرة أجهزة هذا الشخص،'],why_unused:['Not used for 6 months,','لم يُستخدم منذ 6 أشهر،'],why_guest:['Was a guest, and the time ended','كان ضيفاً وانتهى وقته'],
  byowner:['Added by the owner','أضافه المالك'],notyours:['You can delete only people you added. You can pause this person instead.','يمكنك حذف من أضفتهم فقط. يمكنك إيقاف هذا الشخص بدلاً من ذلك.'],pausedtag:['Paused','متوقف'],nodev:['No devices yet','لا توجد أجهزة بعد'],
@@ -681,7 +764,7 @@ var T={
 };
 WG_EOF
 cat > '/www-wifigate/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css?v=b50fa8385b"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js?v=b50fa8385b"></script></head><body><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css?v=8079860c30"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js?v=8079860c30"></script></head><body><main>
 <header><strong data-t="title"></strong><button class="link" id="lang" type="button"></button></header>
 <div id="gi" class="card made" hidden><strong data-t="gon"></strong><p id="gl"></p><button type="button" class="main" id="gc" data-t="cont"></button></div>
 <form id="f" hidden><h1 data-t="title"></h1><p data-t="enter"></p><label for="c" data-t="code"></label><input id="c" class="code" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="text" maxlength="40"><button class="main" data-t="go"></button></form>
@@ -723,7 +806,7 @@ function boot(){run({action:'me'}).then(recheck)}
 </script></body></html>
 WG_EOF
 cat > '/www-wifigate/admin/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css?v=b50fa8385b"><script src="/app.js?v=b50fa8385b"></script></head><body class="admin"><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css?v=8079860c30"><script src="/app.js?v=8079860c30"></script></head><body class="admin"><main>
 <header><strong data-t="atitle"></strong><span><button class="link" id="lang" type="button"></button><button class="link" id="out" type="button" data-t="alogout" hidden></button></span></header>
 <form id="lf" hidden><h1 data-t="atitle"></h1><label for="u" data-t="user"></label><input id="u" autocomplete="username" autocapitalize="none" dir="ltr"><label for="p" data-t="pass"></label><input id="p" type="password" autocomplete="current-password" dir="ltr"><button class="main" data-t="login"></button></form>
 <form id="pf" hidden><h1 data-t="changepass"></h1><p data-t="must" id="mustp"></p><label for="po" data-t="oldpass"></label><input id="po" type="password" autocomplete="current-password" dir="ltr"><label for="pn" data-t="newpass"></label><input id="pn" type="password" autocomplete="new-password" dir="ltr"><button class="main" data-t="savepass"></button></form>
@@ -735,7 +818,7 @@ cat > '/www-wifigate/admin/index.html' <<'WG_EOF'
 <div class="pane list" id="p_people" role="tabpanel"><section><div class="row"><h2 data-t="people"></h2><span><button type="button" id="rf" data-t="refresh"></button> <button type="button" id="nb" data-t="make" aria-expanded="false"></button></span></div><form class="card" id="cf"><strong data-t="make"></strong><label for="n" data-t="pname"></label><input id="n" maxlength="60" autocomplete="off"><label for="l" data-t="limit"></label><input id="l" type="number" min="1" value="2" inputmode="numeric"><label for="k" data-t="own"></label><input id="k" maxlength="32" autocomplete="off" autocapitalize="none" dir="ltr"><button class="main" data-t="create"></button></form><input id="q" type="search"><div id="cs"></div></section></div>
 <div class="pane" id="p_usage" role="tabpanel" hidden><section><h2 data-t="boardh"></h2><div class="seg" id="bd"></div><div class="seg" id="bm"></div><div class="card" id="bl"></div><p class="mute" id="bs"></p></section><section><h2 data-t="useh"></h2><div class="card" id="us"></div></section></div>
 <div class="pane" id="p_guests" role="tabpanel" hidden><section><h2 data-t="guestsh"></h2><div class="card" id="gs"></div></section><section class="own" hidden><h2 data-t="gset"></h2><form class="card" id="gf"><label class="check"><input type="checkbox" id="go"><span data-t="gallow"></span></label><label for="gm" data-t="gmin"></label><input id="gm" type="number" min="5" max="1440" inputmode="numeric"><label for="gw" data-t="gwait"></label><input id="gw" type="number" min="0" max="720" inputmode="numeric"><label for="gx" data-t="gmax"></label><input id="gx" type="number" min="1" max="50" inputmode="numeric"><button class="main" data-t="savep"></button></form></section></div>
-<div class="pane" id="p_devices" role="tabpanel" hidden><section><h2 data-t="waiting"></h2><p class="mute" data-t="waithelp"></p><div class="card" id="wt"></div><button type="button" id="uh" hidden></button></section><section><h2 data-t="alwaysh"></h2><p class="mute" data-t="alwayshelp"></p><div class="card" id="al"></div><form class="card" id="mf"><strong data-t="addmac"></strong><label for="mm" data-t="macl"></label><input id="mm" dir="ltr" autocomplete="off" autocapitalize="none" maxlength="17"><label for="mn" data-t="dname"></label><input id="mn" autocomplete="off" maxlength="40"><button class="main" data-t="allow"></button></form></section></div>
+<div class="pane" id="p_devices" role="tabpanel" hidden data-s="wait"><div class="seg narrow" id="ds"></div><section class="s_wait"><h2 data-t="waiting"></h2><p class="mute" data-t="waithelp"></p><div class="card" id="wt"></div><button type="button" id="uh" hidden></button></section><section class="s_always"><h2 data-t="alwaysh"></h2><p class="mute" data-t="alwayshelp"></p><div class="card" id="al"></div><form class="card" id="mf"><strong data-t="addmac"></strong><label for="mm" data-t="macl"></label><input id="mm" dir="ltr" autocomplete="off" autocapitalize="none" maxlength="17"><label for="mn" data-t="dname"></label><input id="mn" autocomplete="off" maxlength="40"><button class="main" data-t="allow"></button></form></section><section class="s_res"><h2 data-t="resh"></h2><p class="mute" data-t="reshelp"></p><button type="button" id="rb" class="main" data-t="resadd"></button><div class="card" id="rl"></div></section></div>
 <div class="pane" id="p_settings" role="tabpanel" hidden><section class="own" hidden><h2 data-t="subs"></h2><div id="as"></div><form class="card" id="af"><strong data-t="addsub"></strong><label for="au" data-t="user"></label><input id="au" autocomplete="off" autocapitalize="none" dir="ltr"><label for="ap" data-t="firstpass"></label><input id="ap" autocomplete="off" autocapitalize="none" dir="ltr"><label for="am" data-t="maxper"></label><input id="am" type="number" min="1" max="50" value="3" inputmode="numeric"><button class="main" data-t="addsub"></button></form></section><section><h2 data-t="myacc"></h2><div class="card"><button type="button" id="cp" data-t="changepass"></button></div></section></div>
 </div>
 </main><script>
@@ -762,13 +845,31 @@ function draw(){if(!st)return;drawtabs();drawboard();drawuse();if(mlast&&!$('mad
  var gs=$('gs');gs.textContent='';if(!st.guests.length)gs.appendChild(el('span','mute',t('noguests')));st.guests.forEach(function(x){var r=el('div','dev row'),g=el('div','grow');g.appendChild(el('strong','',x.name||t('device')));g.appendChild(el('div','on',t('left',dur(x.left))));g.appendChild(addr(x));r.appendChild(g);r.appendChild(btn(t('makep'),function(){return answer({mac:x.mac,ip:x.ip,host:x.host,name:x.name==x.host?'':x.name,t:0},true)}));r.appendChild(btn(t('endg'),function(){return run({action:'endguest',mac:x.mac})},'bad'));gs.appendChild(r)});
  document.querySelectorAll('.own').forEach(function(e){e.hidden=!st.owner});if(!st.owner)return;
  if(!$('gf').contains(document.activeElement)){$('go').checked=st.guestset.on;$('gm').value=st.guestset.minutes;$('gw').value=st.guestset.wait;$('gx').value=st.guestset.max}
-$('uh').hidden=!st.hidden;$('uh').textContent=t('unhide',st.hidden);
+drawres();$('uh').hidden=!st.hidden;$('uh').textContent=t('unhide',st.hidden);
  var as=$('as');as.textContent='';st.admins.forEach(function(x){var k=el('div','card'),a=el('div','acts');k.appendChild(el('strong','',x.user));k.appendChild(el('div','mute',x.paused?t('pausedtag'):t('subsmax',x.max)));
   a.appendChild(btn(t('setlimit'),function(){return num(t('maxper'),x.max).then(function(v){if(v!=null)return run({action:'setadmin',user:x.user,max:v})})}));a.appendChild(btn(t('resetpass'),function(){return ask(t('firstpass'),{value:''}).then(function(v){if(v!=null)return run({action:'setadmin',user:x.user,pass:v})})}));a.appendChild(btn(t(x.paused?'resume':'pause'),function(){return run({action:'setadmin',user:x.user,paused:!x.paused})}));a.appendChild(btn(t('remove'),function(){return ask(t('subdel',x.user),{ok:t('remove')}).then(function(y){if(y)return run({action:'deladmin',user:x.user})})},'bad'));k.appendChild(a);as.appendChild(k)});
  function rows(id,l,f,h){var b=$(id);b.textContent='';if(!l.length)b.appendChild(el('span','mute','-'));l.forEach(function(x){var r=el('div','dev row'),g=el('div','grow');g.appendChild(el('strong','',x.name||t('device')));g.appendChild(addr(x));if(h)h(x,g);r.appendChild(g);f(x).forEach(function(z){r.appendChild(z)});b.appendChild(r)})}
  rows('al',st.always,function(x){return[btn(t('rename'),function(){return ask(t('newname'),{value:x.name}).then(function(v){if(v!=null)return run({action:'addalways',mac:x.mac,name:v})})}),btn(t('remove'),function(){return run({action:'delalways',mac:x.mac})},'bad')]});
  rows('wt',st.waiting,function(x){var o=x.lost,back=o&&o.back?[btn(t('putback',o.who),function(){return run({action:'assign',mac:x.mac,id:o.id})})]:[];return back.concat([btn(t('allow'),function(){return ask(t('dname'),{value:x.name,ok:t('allow')}).then(function(v){if(v!=null)return run({action:'addalways',mac:x.mac,name:v})})}),
   btn(t('assign'),function(){var l=st.codes.filter(function(c){return!c.paused}).map(function(c){return[c.id,c.name]});if(!l.length){err('nopeople');return}return ask(t('who'),{list:l}).then(function(v){if(v)return run({action:'assign',mac:x.mac,id:v})})}),btn(t('hide'),function(){return run({action:'hide',mac:x.mac})})])},function(x,g){var o=x.lost;if(o)g.appendChild(el('div','tip',(o.who?t('waswith',o.who)+' ':'')+t('why_'+o.why,o.by||'')+' '+ago(o.t,st.now)));if(/^.[26ae]/.test(x.mac))g.appendChild(el('div','mute',t('private')))})}
+/* reserved addresses */
+function fixed(m){return(st&&st.reserved||[]).filter(function(h){return h.macs.indexOf(m)>=0})[0]}
+var addr0=addr;addr=function(d){var e=addr0(d),h=d.mac&&fixed(d.mac);if(h)e.appendChild(el('span','on',t('resd')+(h.ip==d.ip?'':' '+h.ip)));return e};
+var part='wait';
+function drawres(){seg('ds',[['wait','ds_wait'],['always','ds_always'],['res','ds_res']],part,function(v){part=v;drawres()});$('p_devices').dataset.s=part;
+ var b=$('rl');b.textContent='';if(!st.reserved.length)b.appendChild(el('span','mute',t('nores')));
+ st.reserved.slice().sort(function(a,c){return a.ip.localeCompare(c.ip,'en',{numeric:true})}).forEach(function(x){var r=el('div','dev row'),g=el('div','grow');g.appendChild(el('strong','',(x.who?x.who+' - ':'')+(x.name||t('device'))));g.appendChild(el('div','num fixip',x.ip));g.appendChild(el('div',x.now==x.ip?'on':'mute',x.now==x.ip?t('resok'):x.now?t('resmove',x.now):t('resoff')));
+  x.macs.forEach(function(m){g.appendChild(el('div','addr','MAC '+m))});if(/^.[26ae]/.test(x.mac))g.appendChild(el('div','tip',t('respriv')));r.appendChild(g);
+  r.appendChild(btn(t('chg'),function(){return resform({mac:x.mac,ip:x.ip,name:x.name,edit:true})}));r.appendChild(btn(t('remove'),function(){return ask(t('resdel',x.ip,x.name||t('device')),{ok:t('remove')}).then(function(y){if(y)return run({action:'unreserve',mac:x.mac})})},'bad'));b.appendChild(r)})}
+function known(){var l=[],seen={};function add(d,who){if(d.mac&&!seen[d.mac]&&!fixed(d.mac)){seen[d.mac]=1;l.push({mac:d.mac,ip:d.ip||'',name:d.name||'',label:(who?who+' - ':'')+(d.name||t('device'))+(d.ip?' ('+d.ip+')':' ('+d.mac+')')})}}
+ st.always.forEach(function(d){add(d)});st.codes.forEach(function(c){c.devices.forEach(function(d){add(d,c.name)})});st.waiting.forEach(function(d){add(d)});return l}
+function resform(v,why){var l=known(),note=el('div'),tip=el('p','tip');if(why)note.appendChild(el('p','err',t(why)));if(st.lan)note.appendChild(el('p','mute',t('resrange',st.lan.first,st.lan.last)));tip.hidden=true;tip.textContent=t('respriv');note.appendChild(tip);
+ var f=[{k:'ip',label:t('resip'),value:v.ip||''}],o={ok:t('savep'),later:t('cancel')};
+ if(!v.edit){f=[{k:'dev',label:t('device'),list:l.map(function(d){return[d.mac,d.label]}).concat([['',t('resother')]])},{k:'mac',label:t('macl'),value:v.mac||''}].concat(f,[{k:'name',label:t('dname'),value:v.name||''}]);
+  var first=true;o.change=['dev',function(i){if(first&&why&&v.dev!=null)i.dev.value=v.dev;var d=l.filter(function(z){return z.mac==i.dev.value})[0];i.mac.wrap.hidden=i.name.wrap.hidden=!!d;if(!(first&&why))i.ip.value=d?d.ip:'';first=false;tip.hidden=!(d&&/^.[26ae]/.test(d.mac))}]}
+ return askform(v.edit?t('resfor',v.name||t('device')):t('resadd'),note,f,o).then(function(r){if(!r)return;var d=l.filter(function(z){return z.mac==r.dev})[0],q={action:'reserve',mac:v.edit?v.mac:d?d.mac:r.mac.trim(),ip:r.ip.trim(),name:v.edit?'':d?d.name:r.name};
+  return run(q).then(function(x){if(x.error&&/^(ip|mac)/.test(x.error)){err('');return resform({mac:q.mac,ip:q.ip,name:v.edit?v.name:r.name,dev:r.dev,edit:v.edit},x.error)}if(!x.error)$('e').textContent=t('ressaved')})})}
+$('rb').onclick=function(){resform({})};
 /* live usage: speed is the difference between two readings */
 var useon=false,prev=null,last=null,ut;
 function useloop(){clearTimeout(ut);if(!useon)return;if(document.hidden||!st){ut=setTimeout(useloop,2000);return}
@@ -1032,6 +1133,14 @@ function overview() {
 		let ips = g.addresses();
 		for (let m, n in db.always) push(r.always, { mac: m, ip: ips[m], name: n });
 		r.hidden = length(db.hidden);
+		r.lan = g.lan();
+		r.reserved = [];
+		let names = g.dhcp();
+		for (let h in g.reserved()) {
+			let m = filter(h.macs, x => ips[x])[0] || h.macs[0];
+			push(r.reserved, { mac: h.macs[0], macs: h.macs, ip: h.ip, now: ips[m] || null,
+				name: db.always[m] || db.devices[m]?.name || h.name || names[m]?.host || '', who: db.codes[db.devices[m]?.code]?.name });
+		}
 		r.waiting = [];
 		let l = g.dhcp();
 		for (let m, x in l)
@@ -1209,6 +1318,16 @@ case 'assign': {   // give a device that cannot type a code to a person
 	g.bind(q.mac, q.id);
 	g.admit(q.mac);
 	finish();
+}
+case 'reserve': {
+	let e = g.reserve(lc(replace(str(q.mac, 30), /-/g, ':')), trim(str(q.ip, 20)), g.clean(q.name, 40));
+	if (e) fail(e);
+	reply(overview());
+}
+case 'unreserve': {
+	let e = g.unreserve(str(q.mac, 30));
+	if (e) fail(e == 'gone' ? 'bad' : e);
+	reply(overview());
 }
 case 'hide':
 	if (!g.ismac(q.mac)) fail('mac');
