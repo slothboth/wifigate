@@ -243,7 +243,12 @@ case 'usage': {
 			who: code ? code.name : null, kind: code ? 'code' : db.always[m] ? 'always' : db.guests[m]?.end > now ? 'guest' : 'none',
 			down: down[ip] || 0, up: up[ip] || 0 });
 	}
-	reply({ at: c[0] + c[1] / 1000000000.0, usage: r });
+	let held = [];   // devices that open far too many connections
+	for (let m in g.members('heldback')) {
+		let d = db.devices[m], code = d ? db.codes[d.code] : null;
+		if (owner || code) push(held, { mac: m, ip: ips[m], who: code?.name, name: db.always[m] || d?.name || l[m]?.host || '' });
+	}
+	reply({ at: c[0] + c[1] / 1000000000.0, usage: r, held: held });
 }
 case 'board': {   // who used how much: days = 1, 7, 30, or 0 for everything
 	let tz = q.tz;   // so that "today" starts at the owner's midnight, whatever the router's time zone
@@ -372,12 +377,12 @@ case 'deladmin': {
 case 'addalways': {
 	let m = lc(replace(str(q.mac, 30), /-/g, ':'));
 	if (!g.ismac(m)) fail('mac');
-	db.always[m] = g.clean(q.name, 40) || g.clean(g.dhcp()[m]?.host, 40) || m;
+	db.always[m] = g.clean(q.name, 40) || db.devices[m]?.name || g.clean(g.dhcp()[m]?.host, 40) || m;
 	delete db.hidden[m];
+	g.nftset('add', 'always', m);
 	g.drop(m);
 	delete db.lost[m];
 	g.endguest(m);
-	g.nftset('add', 'always', m);
 	finish();
 }
 case 'assign': {   // give a device that cannot type a code to a person
@@ -385,9 +390,15 @@ case 'assign': {   // give a device that cannot type a code to a person
 	if (!g.ismac(q.mac) || !c) fail('bad');
 	if (c.paused) fail('paused');
 	delete db.hidden[q.mac];
+	let was = db.always[q.mac];   // moving it from the always allowed list keeps its name
 	g.bind(q.mac, q.id);
-	g.admit(q.mac);
-	finish();
+	if (was) {
+		delete db.always[q.mac];
+		if (was != q.mac) db.devices[q.mac].name = was;
+	}
+	let ok = g.admit(q.mac);      // before closing the old way in, so a call or video is not cut
+	if (was) g.nftset('delete', 'always', q.mac);
+	finish({ moved: { who: c.name, limit: c.limit, online: !!ok } });
 }
 case 'reserve': {
 	let e = g.reserve(lc(replace(str(q.mac, 30), /-/g, ':')), trim(str(q.ip, 20)), g.clean(q.name, 40));

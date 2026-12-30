@@ -12,6 +12,8 @@ It is made for a home, a building or a small community. It has no dependencies b
 - **Guests** get internet for a limited time without a code.
 - **A page for each person** at `http://my.wifi` to see, rename and sign out their own devices, or change their code.
 - **Sub-admins** with their own logins and a maximum number of devices per code. They see and manage everyone, but delete only people they added.
+- **Move a device** between a person and the always allowed list, keeping its name.
+- **Fair use**: one device cannot fill the router with connections. It is slowed down, and the admin page names it.
 - **Reserved addresses**: see, add, change and remove fixed IP addresses for devices (the router's own static leases).
 - **Leaderboard**: how much each person downloaded and uploaded today, in 7 days, in 30 days and in total.
 - **Live usage**: the speed and data of each device, busiest first. It shows amounts only, never websites.

@@ -119,6 +119,8 @@ function ruleset(dev, port, vip, count) {
 		' set knock { type ether_addr; flags dynamic,timeout; size 4096; timeout 20s; }\n' +
 		' set down { type ipv4_addr; flags dynamic,timeout; size 1024; timeout 1d; }\n' +
 		' set up { type ipv4_addr; flags dynamic,timeout; size 1024; timeout 1d; }\n' +
+		' set newconn { type ether_addr; flags dynamic,timeout; size 1024; timeout 1m; }\n' +
+		' set heldback { type ether_addr; flags dynamic,timeout; size 1024; timeout 10m; }\n' +
 		' chain gate_portal {\n  type nat hook prerouting priority dstnat - 10; policy accept;\n' +
 		'  iifname != "' + dev + '" return\n' +
 		'  ip daddr ' + vip + ' tcp dport 80 redirect to :' + port + '\n' +
@@ -130,6 +132,8 @@ function ruleset(dev, port, vip, count) {
 		(!count ? '' : '  iifname != "' + dev + '" oifname "' + dev + '" update @down { ip daddr counter }\n' +
 		'  iifname "' + dev + '" oifname != "' + dev + '" update @up { ip saddr counter }\n') +
 		'  iifname != "' + dev + '" accept\n' +
+		// One device must not fill the router's connection table: after a burst it may open 20 new connections a second
+		(!count ? '' : '  tcp flags & (syn | ack) == syn update @newconn { ether saddr limit rate over 20/second burst 300 packets } update @heldback { ether saddr } drop\n') +
 		'  ether saddr @always accept\n' +
 		'  ether saddr @guests accept\n' +
 		'  ether saddr @allowed update @seen { ether saddr } accept\n' +

@@ -145,6 +145,28 @@ for b in('','[]','{"action":["x"]}','{"action":"login","code":{"a":1}}','{"actio
 r=api('A',O,action='create',name='race',limit=1);rc=r['created']['code']
 ps=[subprocess.Popen(['ip','netns','exec',n,'curl','-s','-H','Content-Type: application/json','-d',json.dumps(dict(action='login',code=rc)),'http://10.11.12.1/cgi-bin/api'],env=env,stdout=subprocess.DEVNULL) for n in 'ABD']
 [p.wait() for p in ps];n=sum(map(online,'ABD'));ok('race keeps limit',n==1,n)
+FL='''import socket,time
+n=0;ss=[]
+for i in range(1500):
+    s=socket.socket();s.setblocking(0);s.connect_ex(("9.9.9.9",81));ss.append(s)
+time.sleep(.6)
+import errno
+print(sum(s.getsockopt(socket.SOL_SOCKET,socket.SO_ERROR)==errno.ECONNREFUSED for s in ss))'''
+api('A',O,action='addalways',mac=D4,name='Server')
+pg=[sh('A','curl','-s','-m','3','-o','/dev/null','-w','%{http_code}','http://9.9.9.9/').stdout for i in range(80)];ok('a normal burst of 80 pages is not slowed',pg.count('200')==80 and not api('A',O,action='usage').get('held'),pg)
+n=int(sh('D','python3','-c',FL).stdout or -1);ok('flood is held back, always allowed devices too',250<=n<=420,n)
+r=api('A',O,action='usage');ok('admin page names the device',[x['name'] for x in r.get('held',[])]==['Server'],r.get('held'));ok('others keep working',online('A'))
+time.sleep(3);ok('held back device recovers',online('D'));api('A',O,action='delalways',mac=D4)
+r=api('A',O,action='create',name='Mover',limit=1);mv=[c['id'] for c in r['codes'] if c['name']=='Mover'][0]
+G=lambda r:[c for c in r['codes'] if c['id']==mv][0]['devices'];AL=lambda r:{x['mac']:x['name'] for x in r['always']}
+r=api('A',O,action='addalways',mac=D4,name='Big TV');ok('starts as always allowed',AL(r).get(D4)=='Big TV' and online('D'))
+r=api('A',O,action='assign',mac=D4,id=mv);ok('always allowed to person keeps name and internet',D4 not in AL(r) and [d['name'] for d in G(r)]==['Big TV'] and r['moved']=={'who':'Mover','limit':1,'online':True} and online('D'),(r.get('moved'),G(r),AL(r)))
+api('A',O,action='update',id=mv,paused=True);ok('it now follows the person',not online('D'));api('A',O,action='update',id=mv,paused=False)
+r=api('A',O,action='addalways',mac=D4,name='');ok('person to always allowed keeps name and internet',AL(r).get(D4)=='Big TV' and G(r)==[] and online('D'),(AL(r),G(r)))
+api('A',O,action='update',id=mv,paused=True);ok('no longer follows the person',online('D'));ok('paused person refused, device unchanged',api('A',O,action='assign',mac=D4,id=mv).get('error')=='paused' and online('D'))
+api('A',O,action='update',id=mv,paused=False);api('A',O,action='assign',mac=B,id=mv);online('B');r=api('A',O,action='assign',mac=D4,id=mv);ok('full person is reported',r['moved']['online'] is False and not online('D'),r.get('moved'))
+if S:ok('sub-admin cannot move devices',api('D',S,action='assign',mac=B,id=mv).get('error') in('denied','signin'))
+api('A',O,action='delete',id=mv)
 RS=lambda r:{x['ip']:x for x in r.get('reserved',[])};cfg=lambda:open('/etc/config/dhcp').read()
 def rl():
     try:return len(open('/tmp/dnsmasq.reloads').readlines())

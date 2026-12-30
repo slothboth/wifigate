@@ -23,6 +23,8 @@ input[type=checkbox]{width:24px;min-height:24px;height:24px;margin:0;accent-colo
 .ask{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}.ask .card{width:100%;max-width:420px;margin:0;overflow-wrap:anywhere}.ask .acts button{flex:1;margin-top:8px;width:auto}
 .num{direction:ltr;unicode-bidi:isolate;font-weight:600;white-space:nowrap}.bar{height:6px;border-radius:3px;background:var(--main);margin-top:6px;min-width:2px}
 /* admin tabs */
+.admin .err.good{color:var(--main)}
+@media(max-width:959px){#al .dev>.grow,#cs .dev>.grow{flex-basis:100%}#al .dev,#cs .dev,#wt .dev{justify-content:flex-start}}
 .fixip{font-size:18px}#rb{margin:0 0 4px}#rl .grow{flex-basis:100%}#rl .tip{margin:8px 0;padding:8px 12px;font-size:15px}
 @media(max-width:959px){#p_devices[data-s=wait]>section:not(.s_wait),#p_devices[data-s=always]>section:not(.s_always),#p_devices[data-s=res]>section:not(.s_res){display:none}#ds{margin-top:14px}}
 [dir=rtl] .fixip{text-align:right}

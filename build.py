@@ -10,7 +10,7 @@ if [ "$1" = remove ]; then
 	service wifigate disable 2>/dev/null || true
 	uci -q delete uhttpd.wifigate || true; uci commit uhttpd
 	uci -q del_list dhcp.@dnsmasq[0].address='/my.wifi/10.11.12.1' || true; uci commit dhcp
-	rm -f /etc/init.d/wifigate /usr/sbin/wifigate /lib/upgrade/keep.d/wifigate /usr/share/wifigate/lib.uc
+	rm -f /etc/sysctl.d/90-wifigate.conf /etc/init.d/wifigate /usr/sbin/wifigate /lib/upgrade/keep.d/wifigate /usr/share/wifigate/lib.uc
 	rm -f /www-wifigate/index.html /www-wifigate/app.js /www-wifigate/app.css /www-wifigate/admin/index.html /www-wifigate/cgi-bin/api /www-wifigate/cgi-bin/go
 	service uhttpd restart; service dnsmasq restart
 	echo "Removed. Everyone has internet without a code. Codes are kept in /etc/wifigate."
@@ -26,7 +26,7 @@ mkdir -p /usr/share/wifigate /www-wifigate/cgi-bin /www-wifigate/admin /lib/upgr
 chmod 700 /etc/wifigate
 '''
 tail=r'''chmod 755 /usr/sbin/wifigate /etc/init.d/wifigate /www-wifigate/cgi-bin/api /www-wifigate/cgi-bin/go
-printf '%s\n' /etc/wifigate/ > /lib/upgrade/keep.d/wifigate
+printf '%s\n' /etc/wifigate/ /etc/sysctl.d/90-wifigate.conf > /lib/upgrade/keep.d/wifigate
 
 if ! grep -q '"role": "owner"' /etc/wifigate/data.json 2>/dev/null; then
 	while :; do
@@ -57,6 +57,11 @@ uci commit dhcp
 if [ "$(uci -q get firewall.@defaults[0].flow_offloading)" = 1 ]; then
 	uci set firewall.@defaults[0].flow_offloading='0'; uci commit firewall; service firewall restart
 fi
+# forget unanswered connection attempts sooner, and make sure the connection table is not tiny
+printf 'net.netfilter.nf_conntrack_tcp_timeout_syn_sent=20\n' > /etc/sysctl.d/90-wifigate.conf
+m="$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null || echo 0)"; [ "$m" -ge 16384 ] || m=16384
+printf 'net.netfilter.nf_conntrack_max=%s\n' "$m" >> /etc/sysctl.d/90-wifigate.conf
+sysctl -q -p /etc/sysctl.d/90-wifigate.conf || true
 service uhttpd restart
 service dnsmasq restart
 service wifigate enable
