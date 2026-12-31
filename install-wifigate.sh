@@ -674,7 +674,7 @@ input[type=checkbox]{width:24px;min-height:24px;height:24px;margin:0;accent-colo
 .fixip{font-size:18px}#rb{margin:0 0 4px}#rl .grow{flex-basis:100%}#rl .tip{margin:8px 0;padding:8px 12px;font-size:15px}
 @media(max-width:959px){#p_devices[data-s=wait]>section:not(.s_wait),#p_devices[data-s=always]>section:not(.s_always),#p_devices[data-s=res]>section:not(.s_res){display:none}#ds{margin-top:14px}}
 [dir=rtl] .fixip{text-align:right}
-@media(min-width:960px){.seg.narrow{display:none}#rb{width:auto}#rl .grow{flex-basis:140px}}
+@media(min-width:960px){#p_devices:not([hidden]){grid-template-rows:auto 1fr}.s_wait{grid-area:1/1}.s_res{grid-area:2/1}.s_always{grid-area:1/2/3/3}.seg.narrow{display:none}#rb{width:auto}#rl .grow{flex-basis:140px}}
 #cs .card>.row:first-child{flex-wrap:nowrap}#cs .card>.row:first-child>.grow{flex-basis:0}#wt .grow{flex-basis:100%}#wt .tip{margin:8px 0;padding:8px 12px;font-size:15px}
 #tabs{display:flex;gap:2px;position:sticky;top:0;z-index:5;margin:8px -16px 0;padding:0 8px;background:var(--bg);border-bottom:1px solid var(--line);overflow-x:auto}
 #tabs button{flex:1 0 auto;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:var(--mute);padding:8px 6px;min-height:48px;font-size:15px;white-space:nowrap}#tabs [aria-selected=true]{color:var(--main);border-color:var(--main);font-weight:600}
@@ -770,7 +770,7 @@ var T={
 };
 WG_EOF
 cat > '/www-wifigate/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css?v=f4e63b2c46"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js?v=f4e63b2c46"></script></head><body><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi</title><link rel="stylesheet" href="/app.css?v=ff763c1ffc"><script>if(!/^(10\.11\.12\.1|my\.wifi)$/.test(location.hostname))location.replace('http://10.11.12.1/')</script><script src="/app.js?v=ff763c1ffc"></script></head><body><main>
 <header><strong data-t="title"></strong><button class="link" id="lang" type="button"></button></header>
 <div id="gi" class="card made" hidden><strong data-t="gon"></strong><p id="gl"></p><button type="button" class="main" id="gc" data-t="cont"></button></div>
 <form id="f" hidden><h1 data-t="title"></h1><p data-t="enter"></p><label for="c" data-t="code"></label><input id="c" class="code" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="text" maxlength="40"><button class="main" data-t="go"></button></form>
@@ -812,7 +812,7 @@ function boot(){run({action:'me'}).then(recheck)}
 </script></body></html>
 WG_EOF
 cat > '/www-wifigate/admin/index.html' <<'WG_EOF'
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css?v=f4e63b2c46"><script src="/app.js?v=f4e63b2c46"></script></head><body class="admin"><main>
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi codes</title><link rel="stylesheet" href="/app.css?v=ff763c1ffc"><script src="/app.js?v=ff763c1ffc"></script></head><body class="admin"><main>
 <header><strong data-t="atitle"></strong><span><button class="link" id="lang" type="button"></button><button class="link" id="out" type="button" data-t="alogout" hidden></button></span></header>
 <form id="lf" hidden><h1 data-t="atitle"></h1><label for="u" data-t="user"></label><input id="u" autocomplete="username" autocapitalize="none" dir="ltr"><label for="p" data-t="pass"></label><input id="p" type="password" autocomplete="current-password" dir="ltr"><button class="main" data-t="login"></button></form>
 <form id="pf" hidden><h1 data-t="changepass"></h1><p data-t="must" id="mustp"></p><label for="po" data-t="oldpass"></label><input id="po" type="password" autocomplete="current-password" dir="ltr"><label for="pn" data-t="newpass"></label><input id="pn" type="password" autocomplete="new-password" dir="ltr"><button class="main" data-t="savepass"></button></form>

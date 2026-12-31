@@ -28,7 +28,7 @@ input[type=checkbox]{width:24px;min-height:24px;height:24px;margin:0;accent-colo
 .fixip{font-size:18px}#rb{margin:0 0 4px}#rl .grow{flex-basis:100%}#rl .tip{margin:8px 0;padding:8px 12px;font-size:15px}
 @media(max-width:959px){#p_devices[data-s=wait]>section:not(.s_wait),#p_devices[data-s=always]>section:not(.s_always),#p_devices[data-s=res]>section:not(.s_res){display:none}#ds{margin-top:14px}}
 [dir=rtl] .fixip{text-align:right}
-@media(min-width:960px){.seg.narrow{display:none}#rb{width:auto}#rl .grow{flex-basis:140px}}
+@media(min-width:960px){#p_devices:not([hidden]){grid-template-rows:auto 1fr}.s_wait{grid-area:1/1}.s_res{grid-area:2/1}.s_always{grid-area:1/2/3/3}.seg.narrow{display:none}#rb{width:auto}#rl .grow{flex-basis:140px}}
 #cs .card>.row:first-child{flex-wrap:nowrap}#cs .card>.row:first-child>.grow{flex-basis:0}#wt .grow{flex-basis:100%}#wt .tip{margin:8px 0;padding:8px 12px;font-size:15px}
 #tabs{display:flex;gap:2px;position:sticky;top:0;z-index:5;margin:8px -16px 0;padding:0 8px;background:var(--bg);border-bottom:1px solid var(--line);overflow-x:auto}
 #tabs button{flex:1 0 auto;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:var(--mute);padding:8px 6px;min-height:48px;font-size:15px;white-space:nowrap}#tabs [aria-selected=true]{color:var(--main);border-color:var(--main);font-weight:600}
